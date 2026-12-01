@@ -1,4 +1,4 @@
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed class FollowWindowForm : Form
 {

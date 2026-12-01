@@ -14,6 +14,6 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets/App.ico;Assets/Paused.ico" />
-    <InternalsVisibleTo Include="DinamicScreenSound.Tests" />
+    <InternalsVisibleTo Include="SoundHitch.Tests" />
   </ItemGroup>
 </Project>

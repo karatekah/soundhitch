@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal static class Program
 {
@@ -108,8 +108,8 @@ internal static class Program
 
     private static int ShowUsage(int exitCode)
     {
-        Console.WriteLine("Usage: DinamicScreenSound [tray | list | sessions | probe <audio-pid> <output-name>]");
-        Console.WriteLine("     DinamicScreenSound follow <window-pid> <audio-pid> <primary-output> <secondary-output>");
+        Console.WriteLine("Usage: SoundHitch [tray | list | sessions | probe <audio-pid> <output-name>]");
+        Console.WriteLine("     SoundHitch follow <window-pid> <audio-pid> <primary-output> <secondary-output>");
         return exitCode;
     }
 }

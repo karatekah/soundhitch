@@ -1,4 +1,4 @@
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed record OutputChoice(string Label, bool Assigned, string? EndpointId)
 {

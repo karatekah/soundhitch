@@ -1,11 +1,11 @@
 using System.Text.Json;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal static class OutputSettings
 {
     private static readonly string SettingsDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DinamicScreenSound");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundHitch");
 
     internal static Dictionary<string, string?> Load() => Read("outputs.json");
 
@@ -17,15 +17,32 @@ internal static class OutputSettings
 
     private static Dictionary<string, string?> Read(string filename)
     {
+        string path = Path.Combine(SettingsDirectory, filename);
+        string json;
+        bool import = false;
         try
         {
-            var saved = JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllText(Path.Combine(SettingsDirectory, filename)));
-            return new Dictionary<string, string?>(saved ?? new(), StringComparer.OrdinalIgnoreCase);
+            json = File.ReadAllText(path);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DinamicScreenSound", filename);
+            if (!File.Exists(legacy))
+            {
+                return new(StringComparer.OrdinalIgnoreCase);
+            }
+            json = File.ReadAllText(legacy);
+            import = true;
         }
+
+        var saved = JsonSerializer.Deserialize<Dictionary<string, string?>>(json);
+        var rules = new Dictionary<string, string?>(saved ?? new(), StringComparer.OrdinalIgnoreCase);
+        if (import)
+        {
+            Write(filename, rules);
+        }
+        return rules;
     }
 
     private static void Write(string filename, Dictionary<string, string?> outputs)

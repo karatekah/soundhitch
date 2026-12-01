@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed record AudioEndpoint(string Id, string Name, bool IsDefault);
 

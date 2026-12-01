@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed class SettingsForm : Form
 {
@@ -14,7 +14,7 @@ internal sealed class SettingsForm : Form
     {
         saved = new Dictionary<string, string?>(assignments, StringComparer.OrdinalIgnoreCase);
         DesktopDisplay[] displays = DisplayCatalog.GetDisplays();
-        Text = "DinamicScreenSound Settings";
+        Text = "SoundHitch Settings";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(588, Math.Clamp(130 + 66 * displays.Length, 246, 520));

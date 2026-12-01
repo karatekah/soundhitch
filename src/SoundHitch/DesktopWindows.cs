@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal readonly record struct WindowIdentity(nint Handle, uint ThreadId, int ProcessId);
 internal sealed record DesktopWindow(WindowIdentity Identity, string? DisplayName, string Title)

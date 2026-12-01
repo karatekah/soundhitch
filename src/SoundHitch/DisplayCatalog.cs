@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed record DesktopDisplay(string Key, string DeviceName, bool Primary, Rectangle Bounds)
 {

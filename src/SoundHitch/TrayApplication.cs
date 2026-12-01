@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed class TrayApplication : ApplicationContext
 {
-    private const string AppName = "DinamicScreenSound";
+    private const string AppName = "SoundHitch";
     private readonly DesktopRouter router = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 160 };
     private readonly ContextMenuStrip menu = new();
@@ -56,10 +56,11 @@ internal sealed class TrayApplication : ApplicationContext
 
     internal static int Run()
     {
+        // Share the lock with installations made before the rename.
         using var singleInstance = new Mutex(true, @"Local\DinamicScreenSound.Tray", out bool first);
         if (!first)
         {
-            MessageBox.Show("DinamicScreenSound is running in the notification area.", AppName,
+            MessageBox.Show("Another instance is running in the notification area. Exit it before opening SoundHitch.", AppName,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         }

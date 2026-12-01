@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal sealed class AppExceptionsForm : Form
 {
@@ -25,7 +25,7 @@ internal sealed class AppExceptionsForm : Form
     internal AppExceptionsForm(Dictionary<string, string?> exceptions)
     {
         saved = new Dictionary<string, string?>(exceptions, StringComparer.OrdinalIgnoreCase);
-        Text = "DinamicScreenSound App Exceptions";
+        Text = "SoundHitch App Exceptions";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(588, 265);

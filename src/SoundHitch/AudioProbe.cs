@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace DinamicScreenSound;
+namespace SoundHitch;
 
 internal static class AudioProbe
 {
