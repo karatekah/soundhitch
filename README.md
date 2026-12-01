@@ -6,6 +6,10 @@ The desktop app runs in the Windows notification area. Click the SoundHitch icon
 
 ## Install and run on Windows
 
+Download **SoundHitch-win-x64.exe** from [GitHub Releases](https://github.com/karatekah/soundhitch/releases/latest) and run it on Windows 11 x64. The portable build includes the .NET runtime. Click the SoundHitch icon in the notification area to open the control window.
+
+### Build from source
+
 From the repository root with the .NET 10 SDK installed, run:
 
 ```powershell
