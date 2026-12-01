@@ -13,29 +13,37 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon icon;
     private Dictionary<string, string?> assignments;
     private Dictionary<string, string?> exceptions;
+    private MainWindow? window;
     private Form? openDialog;
+    private (RoutingProblem Problem, bool SharedAudio) routingNotice;
     private bool disposed;
+
+    private enum RoutingProblem { None, Apps, Devices }
 
     private TrayApplication()
     {
-        assignments = LoadRules(OutputSettings.Load, "Could not read the saved display outputs. Open Settings to configure the displays.");
-        exceptions = LoadRules(OutputSettings.LoadExceptions, "Could not read the saved application exceptions. Open App Exceptions to configure them.");
+        assignments = LoadRules(OutputSettings.Load, "Could not read the saved display outputs. Open SoundHitch and select Displays to configure them.");
+        exceptions = LoadRules(OutputSettings.LoadExceptions, "Could not read the saved fixed outputs. Open SoundHitch and select Apps to configure them.");
 
-        menu.Items.Add("&Settings…", null, (_, _) => OpenSettings());
-        menu.Items.Add("&App Exceptions…", null, (_, _) => OpenExceptions());
-        menu.Items.Add("&Follow this window…", null, (_, _) => OpenFollowWindow());
+        menu.Items.Add("&Open SoundHitch", null, (_, _) => OpenWindow());
         menu.Items.Add(toggleItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("E&xit", null, (_, _) => ExitThread());
         toggleItem.Click += (_, _) => ToggleRouting();
         icon = new NotifyIcon { ContextMenuStrip = menu };
-        icon.DoubleClick += (_, _) => OpenSettings();
+        icon.MouseClick += (_, args) =>
+        {
+            if (args.Button == MouseButtons.Left)
+            {
+                OpenWindow();
+            }
+        };
         timer.Tick += (_, _) => UpdateRouting();
         RefreshStatus();
         icon.Visible = true;
         if (!HasRules)
         {
-            Application.Idle += OpenFirstTimeSettings;
+            Application.Idle += OpenFirstTimeWindow;
         }
     }
 
@@ -70,15 +78,43 @@ internal sealed class TrayApplication : ApplicationContext
         return 0;
     }
 
-    private void OpenFirstTimeSettings(object? sender, EventArgs args)
+    private void OpenFirstTimeWindow(object? sender, EventArgs args)
     {
-        Application.Idle -= OpenFirstTimeSettings;
-        OpenSettings();
+        Application.Idle -= OpenFirstTimeWindow;
+        OpenWindow();
     }
 
-    private void OpenSettings() => OpenConfiguration(() => new SettingsForm(assignments), form => assignments = form.Assignments);
+    private void OpenWindow()
+    {
+        if (openDialog is not null)
+        {
+            openDialog.Activate();
+            return;
+        }
 
-    private void OpenExceptions() => OpenConfiguration(() => new AppExceptionsForm(exceptions), form => exceptions = form.Exceptions);
+        if (window is null)
+        {
+            var displays = new DisplayOutputsPage(assignments, ApplyDisplayOutputs);
+            window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
+            window.FormClosed += (_, _) => window = null;
+            RefreshStatus();
+            window.Show();
+        }
+
+        if (window.WindowState == FormWindowState.Minimized)
+        {
+            window.WindowState = FormWindowState.Normal;
+        }
+        window.Activate();
+    }
+
+    private void ApplyDisplayOutputs(Dictionary<string, string?> outputs)
+    {
+        assignments = outputs;
+        RulesChanged();
+    }
+
+    private void OpenFixedOutputs() => OpenConfiguration(() => new AppExceptionsForm(exceptions), form => exceptions = form.Exceptions);
 
     private void OpenFollowWindow() => OpenConfiguration(() => new FollowWindowForm(router.References, exceptions),
         form => router.SetReference(form.AppPath, form.Reference));
@@ -95,16 +131,10 @@ internal sealed class TrayApplication : ApplicationContext
         {
             using T form = create();
             openDialog = form;
-            if (form.ShowDialog() == DialogResult.OK)
+            if (form.ShowDialog(window) == DialogResult.OK)
             {
                 accept(form);
-                if (!HasRules)
-                {
-                    timer.Stop();
-                }
-
-                router.ResetSamples();
-                RefreshStatus();
+                RulesChanged();
             }
         }
         catch (COMException)
@@ -115,6 +145,17 @@ internal sealed class TrayApplication : ApplicationContext
         {
             openDialog = null;
         }
+    }
+
+    private void RulesChanged()
+    {
+        if (!HasRules)
+        {
+            timer.Stop();
+        }
+        router.ResetSamples();
+        routingNotice = default;
+        RefreshStatus();
     }
 
     private void ToggleRouting()
@@ -130,9 +171,14 @@ internal sealed class TrayApplication : ApplicationContext
         }
         else
         {
-            OpenSettings();
+            OpenWindow();
+            if (openDialog is null)
+            {
+                window?.ShowDisplays();
+            }
         }
 
+        routingNotice = default;
         RefreshStatus();
     }
 
@@ -141,16 +187,20 @@ internal sealed class TrayApplication : ApplicationContext
         try
         {
             var (complete, sharedAcrossDisplays) = router.Update(assignments, exceptions);
-            SetTooltip((complete, sharedAcrossDisplays) switch
-            {
-                (false, _) => "Some apps could not be routed",
-                (true, true) => "Shared app audio spans displays",
-                _ => "Routing active"
-            });
+            SetRoutingNotice(complete ? RoutingProblem.None : RoutingProblem.Apps, sharedAcrossDisplays);
         }
         catch (COMException)
         {
-            SetTooltip("Waiting for audio devices");
+            SetRoutingNotice(RoutingProblem.Devices, false);
+        }
+    }
+
+    private void SetRoutingNotice(RoutingProblem problem, bool sharedAudio)
+    {
+        if (routingNotice != (problem, sharedAudio))
+        {
+            routingNotice = (problem, sharedAudio);
+            RefreshStatus();
         }
     }
 
@@ -168,22 +218,33 @@ internal sealed class TrayApplication : ApplicationContext
             toggleItem.Text = label;
         }
 
-        SetTooltip(timer.Enabled ? "Routing active" : "Routing paused");
-    }
-
-    private void SetTooltip(string status)
-    {
+        string status = !timer.Enabled ? "Routing paused" : routingNotice switch
+        {
+            (RoutingProblem.Apps, _) => "Some apps could not be routed",
+            (RoutingProblem.Devices, _) => "Waiting for audio devices",
+            (_, true) => "Shared app audio spans displays",
+            _ => "Routing active"
+        };
         string text = $"{AppName} · {status}";
         if (icon.Text != text)
         {
             icon.Text = text;
         }
+
+        string? message = routingNotice.Problem switch
+        {
+            RoutingProblem.Apps => "Some apps could not be routed. Check their outputs in the Windows volume mixer.",
+            RoutingProblem.Devices => "Waiting for Windows to reconnect audio devices.",
+            _ => null
+        };
+        window?.UpdateRoutingStatus(timer.Enabled, HasRules, message, routingNotice.SharedAudio);
     }
 
     protected override void ExitThreadCore()
     {
         timer.Stop();
         openDialog?.Close();
+        window?.Close();
         if (router.Restore() > 0)
         {
             ShowWarning("Some audio outputs could not be restored. Review the affected apps in the Windows volume mixer.");
@@ -197,7 +258,8 @@ internal sealed class TrayApplication : ApplicationContext
         if (disposing && !disposed)
         {
             disposed = true;
-            Application.Idle -= OpenFirstTimeSettings;
+            Application.Idle -= OpenFirstTimeWindow;
+            window?.Dispose();
             timer.Dispose();
             icon.Dispose();
             menu.Dispose();

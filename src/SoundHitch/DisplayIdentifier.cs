@@ -26,7 +26,7 @@ internal sealed class DisplayIdentifier : Form
     internal void ShowOnDisplay(Form owner)
     {
         Owner = owner;
-        // Form.Show can activate an owned window inside the Settings modal loop.
+        // Keep keyboard focus on the display controls when showing the overlay.
         const int swShowNoActivate = 4;
         ShowWindow(Handle, swShowNoActivate);
     }

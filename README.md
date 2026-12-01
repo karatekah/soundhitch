@@ -2,7 +2,7 @@
 
 Make each app’s audio follow its window across displays on Windows 11.
 
-The desktop app runs in the Windows notification area. Assign an output to each display, then start automatic routing for apps whose audio sessions and windows can be matched.
+The desktop app runs in the Windows notification area. Click the SoundHitch icon to open its control window. Assign an output to each display, then start automatic routing for apps whose audio sessions and windows can be matched.
 
 ## Install and run on Windows
 
@@ -24,27 +24,31 @@ From a Windows 11 desktop session, run a development build from the checkout:
 dotnet run --project src/SoundHitch -- tray
 ```
 
-In **Settings**, choose an output for each display you want to control and select **Save**. If Windows hides the tray icon, open the notification area overflow. Right-click the icon and select **Start routing**. The app saves the assignments under `%LOCALAPPDATA%\SoundHitch\outputs.json` and starts paused each time it opens.
+Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has three tabs:
 
-In **Settings**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
+- **Overview** shows the current routing status. Select **Start routing** or **Pause routing** to control it. SoundHitch starts paused each time it opens.
+- **Displays** lets you choose an output for each display. Select **Save display outputs** to apply the changes. Your assignments are saved in `%LOCALAPPDATA%\SoundHitch\outputs.json`.
+- **Apps** lets you choose a window to follow or give an application a fixed output.
+
+In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
 
 Look for the blue monitor icon. A waveform indicates active routing, and pause bars indicate paused routing. The tooltip gives the status in text.
 
-An app keeps its current output while its windows span different displays. The tray shows **Shared app audio spans displays** when that prevents a switch. Move the app's windows onto the same display to resume automatic routing. If an assigned device is unavailable, routing uses the Windows default output. **Pause routing** keeps the current outputs. **Exit** restores changes for apps that are still running and preserves any manual output changes made in Windows.
+An app keeps its current output while its windows span different displays. When that prevents a switch, **Overview** explains why and offers **Choose a window to follow**. You can also move the app's windows onto the same display to resume automatic routing. If an assigned device is unavailable, routing uses the Windows default output. **Pause routing** keeps the current outputs. Closing the window returns you to the notification area. **Exit** in the tray menu restores changes for apps that are still running and preserves any manual output changes made in Windows.
 
 ## Follow a specific window
 
-Open **Follow this window** from the notification area, select a window, and choose **Follow window**. While routing is active, all audio from that app follows the selected window even if its other windows are on different displays. The audio stays on its current output while the selected window is minimized or being moved.
+In **Apps**, select **Choose a window to follow**, select a window, and choose **Follow window**. While routing is active, all audio from that app follows the selected window even if its other windows are on different displays. The audio stays on its current output while the selected window is minimized or being moved.
 
-The choice expires when the window closes or SoundHitch exits. To clear it sooner, select a window from the same app and choose **Use automatic routing**. Fixed outputs in **App Exceptions** take priority.
+The choice expires when the window closes or SoundHitch exits. To clear it sooner, select a window from the same app and choose **Use automatic routing**. Fixed app outputs take priority.
 
 ## Set a fixed output for an app
 
-Open **App Exceptions** from the notification area icon. Pick an application from the list or use **Browse** to select its `.exe`. Choose a fixed audio output and select **Save**. While routing is active, the fixed output takes priority over display routing, including for apps playing in the background. If the fixed device disconnects, the app uses the Windows default output and returns to the fixed device when it reconnects.
+In **Apps**, select **Set a fixed output**. Pick an application from the list or use **Browse** to select its `.exe`. Choose a fixed audio output and select **Save**. While routing is active, the fixed output takes priority over display routing, including for apps playing in the background. If the fixed device disconnects, the app uses the Windows default output and returns to the fixed device when it reconnects.
 
-An exception applies to the whole application. For example, a rule for `brave.exe` applies to its calls, tabs, and windows. Choose **Follow display** to remove a rule. The next eligible display determines the output. Rules are saved in `%LOCALAPPDATA%\SoundHitch\exceptions.json`.
+A fixed output applies to the whole application. For example, a rule for `brave.exe` applies to its calls, tabs, and windows. Choose **No fixed output** to let the app use window and display routing again. Rules are saved in `%LOCALAPPDATA%\SoundHitch\exceptions.json`.
 
-Use **Tab** to reach the application and output selectors, the **Arrow** keys to change a selection, **Alt+S** to save, and **Esc** to cancel. Use the Windows notification area to reach the tray menu with a keyboard or screen reader.
+Use **Ctrl+Tab** to switch tabs and **Tab** to reach the controls. Use the **Arrow** keys to change a selection and **Alt+S** to save. In the app dialogs, press **Esc** to cancel. Use the Windows notification area to reach the tray menu with a keyboard or screen reader.
 
 To produce a portable desktop executable for Windows x64:
 

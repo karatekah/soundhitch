@@ -13,7 +13,7 @@ internal sealed class FollowWindowForm : Form
     internal FollowWindowForm(IReadOnlyDictionary<string, WindowIdentity> references,
         IReadOnlyDictionary<string, string?> exceptions)
     {
-        Text = "Follow this window";
+        Text = "Choose a window to follow";
         Icon = AppIcons.Application;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
@@ -54,6 +54,11 @@ internal sealed class FollowWindowForm : Form
         var paths = new Dictionary<int, string?>();
         foreach (DesktopWindow window in DesktopWindows.List(includeTitles: true))
         {
+            if (window.ProcessId == Environment.ProcessId)
+            {
+                continue;
+            }
+
             if (!paths.TryGetValue(window.ProcessId, out string? path))
             {
                 using var process = DesktopRouter.OpenProcess(window.ProcessId);

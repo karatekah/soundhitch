@@ -1,38 +1,39 @@
 using System.Runtime.InteropServices;
+using System.Windows.Forms.Automation;
 
 namespace SoundHitch;
 
-internal sealed class SettingsForm : Form
+internal sealed class DisplayOutputsPage : TabPage
 {
+    private const string RefreshError = "Could not list audio outputs. Select Identify displays to try again.";
     private readonly Dictionary<string, string?> saved;
+    private readonly Action<Dictionary<string, string?>> applyAssignments;
     private readonly List<(DesktopDisplay Display, ComboBox Control)> choices = [];
     private readonly TableLayoutPanel fields = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+    private readonly Label feedback = new() { AutoSize = true, LiveSetting = AutomationLiveSetting.Polite };
+    private readonly Button save = new() { Text = "&Save display outputs", AutoSize = true, Enabled = false, TabIndex = 1 };
     private readonly List<DisplayIdentifier> identifiers = [];
     private readonly System.Windows.Forms.Timer hideTimer = new() { Interval = 4000 };
+    private IReadOnlyList<AudioEndpoint> displayedOutputs = [];
 
-    internal SettingsForm(Dictionary<string, string?> assignments)
+    internal DisplayOutputsPage(Dictionary<string, string?> assignments, Action<Dictionary<string, string?>> applyAssignments)
+        : base("Displays")
     {
         saved = new Dictionary<string, string?>(assignments, StringComparer.OrdinalIgnoreCase);
-        DesktopDisplay[] displays = DisplayCatalog.GetDisplays();
-        Text = "SoundHitch Settings";
-        StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(588, Math.Clamp(130 + 66 * displays.Length, 246, 520));
-        MinimumSize = new Size(418, 240);
-        Icon = AppIcons.Application;
-        MaximizeBox = false;
-        MinimizeBox = false;
+        this.applyAssignments = applyAssignments;
+        UseVisualStyleBackColor = true;
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
-            Padding = new Padding(18)
+            RowCount = 4,
+            Padding = new Padding(20)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(layout);
 
@@ -44,27 +45,25 @@ internal sealed class SettingsForm : Form
             Margin = new Padding(3, 0, 3, 14)
         };
         layout.Controls.Add(instructions, 0, 0);
+        layout.SizeChanged += (_, _) =>
+        {
+            var maxSize = new Size(Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - 6), 0);
+            instructions.MaximumSize = feedback.MaximumSize = maxSize;
+        };
 
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, TabIndex = 0 };
         layout.Controls.Add(scroll, 0, 1);
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         scroll.Controls.Add(fields);
-        IReadOnlyList<AudioEndpoint> outputs = CoreAudio.ListOutputs();
-        foreach (DesktopDisplay display in displays)
-        {
-            AddDisplay(display, outputs);
-        }
 
         var buttons = new FlowLayoutPanel
         {
             AutoSize = true,
-            Anchor = AnchorStyles.Right,
-            FlowDirection = FlowDirection.RightToLeft,
+            Anchor = AnchorStyles.Left,
             WrapContents = false,
+            Margin = new Padding(0, 8, 0, 0),
             TabIndex = 1
         };
-        var cancel = new Button { Text = "&Cancel", AutoSize = true, DialogResult = DialogResult.Cancel, TabIndex = 2 };
-        var save = new Button { Text = "&Save", AutoSize = true, TabIndex = 1 };
         var identify = new Button
         {
             Text = "&Identify displays",
@@ -79,35 +78,31 @@ internal sealed class SettingsForm : Form
         };
         hideTimer.Tick += (_, _) => HideIdentifiers();
         save.Click += (_, _) => Save();
-        buttons.Controls.Add(cancel);
-        buttons.Controls.Add(save);
-        buttons.Controls.Add(identify);
+        buttons.Controls.AddRange([identify, save]);
         layout.Controls.Add(buttons, 0, 2);
-        AcceptButton = save;
-        CancelButton = cancel;
-        Shown += (_, _) => choices.FirstOrDefault().Control?.Select();
+        layout.Controls.Add(feedback, 0, 3);
     }
 
-    internal Dictionary<string, string?> Assignments => saved;
-
-    private void IdentifyDisplays()
+    internal bool RefreshDisplays()
     {
-        HideIdentifiers();
         var displays = DisplayCatalog.GetDisplays();
-        if (!displays.SequenceEqual(choices.Select(choice => choice.Display)))
+        IReadOnlyList<AudioEndpoint> outputs;
+        try
         {
-            IReadOnlyList<AudioEndpoint> outputs;
-            try
-            {
-                outputs = CoreAudio.ListOutputs();
-            }
-            catch (COMException)
-            {
-                MessageBox.Show(this, "Windows is reconnecting audio devices. Try identifying displays again.",
-                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+            outputs = CoreAudio.ListOutputs();
+        }
+        catch (COMException)
+        {
+            feedback.Text = RefreshError;
+            return false;
+        }
 
+        if (feedback.Text == RefreshError)
+        {
+            feedback.Text = "";
+        }
+        if (!displays.SequenceEqual(choices.Select(choice => choice.Display)) || !outputs.SequenceEqual(displayedOutputs))
+        {
             RememberChoices();
             fields.SuspendLayout();
             foreach (Control control in fields.Controls.Cast<Control>().ToArray())
@@ -120,13 +115,26 @@ internal sealed class SettingsForm : Form
                 AddDisplay(display, outputs);
             }
             fields.ResumeLayout(true);
+            displayedOutputs = outputs;
         }
 
-        foreach (var display in displays)
+        save.Enabled = choices.Count > 0;
+        return true;
+    }
+
+    private void IdentifyDisplays()
+    {
+        HideIdentifiers();
+        if (!RefreshDisplays() || FindForm() is not { } owner)
+        {
+            return;
+        }
+
+        foreach (var (display, _) in choices)
         {
             var identifier = new DisplayIdentifier(display);
             identifiers.Add(identifier);
-            identifier.ShowOnDisplay(this);
+            identifier.ShowOnDisplay(owner);
         }
         hideTimer.Start();
     }
@@ -156,20 +164,21 @@ internal sealed class SettingsForm : Form
         int index = choices.Count;
         var label = new Label
         {
-            Text = display.Label,
+            Text = display.Primary ? $"Display {display.Number} (primary)" : $"Display {display.Number}",
             AutoSize = true,
             Anchor = AnchorStyles.Left,
             TabIndex = index * 2
         };
         var selection = new ComboBox
         {
-            AccessibleName = $"Audio output for {display.Label}",
+            AccessibleName = $"Audio output for {label.Text}",
             DropDownStyle = ComboBoxStyle.DropDownList,
             Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = new Padding(3, 3, 3, 14),
             TabIndex = index * 2 + 1
         };
         bool hasAssignment = saved.TryGetValue(display.Key, out string? endpointId);
+        selection.SelectionChangeCommitted += (_, _) => feedback.Text = "Save to apply your display outputs.";
         OutputChoice.Populate(selection, outputs, "No assignment", hasAssignment, endpointId);
 
         fields.Controls.Add(label, 0, index * 2);
@@ -199,11 +208,12 @@ internal sealed class SettingsForm : Form
         try
         {
             OutputSettings.Save(saved);
-            DialogResult = DialogResult.OK;
+            applyAssignments(new Dictionary<string, string?>(saved, saved.Comparer));
+            feedback.Text = "Display outputs saved.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"Could not save the output assignments. {error.Message}", Text,
+            MessageBox.Show(FindForm(), $"Could not save the display outputs. {error.Message} Select Save display outputs to retry.", "SoundHitch",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

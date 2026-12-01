@@ -25,7 +25,7 @@ internal sealed class AppExceptionsForm : Form
     internal AppExceptionsForm(Dictionary<string, string?> exceptions)
     {
         saved = new Dictionary<string, string?>(exceptions, StringComparer.OrdinalIgnoreCase);
-        Text = "SoundHitch App Exceptions";
+        Text = "Fixed app outputs";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(588, 265);
@@ -135,7 +135,7 @@ internal sealed class AppExceptionsForm : Form
             output.Enabled = true;
             output.AccessibleName = $"Fixed output for {Path.GetFileName(application.Path)}";
             bool assigned = saved.TryGetValue(application.Path, out string? endpoint);
-            OutputChoice.Populate(output, outputs, "Follow display", assigned, endpoint);
+            OutputChoice.Populate(output, outputs, "No fixed output", assigned, endpoint);
         }
         finally
         {
