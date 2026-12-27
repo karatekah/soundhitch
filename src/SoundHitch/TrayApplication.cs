@@ -7,7 +7,7 @@ internal sealed class TrayApplication : ApplicationContext
 {
     private const string AppName = "SoundHitch";
     private readonly DesktopRouter router = new();
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 160 };
+    private readonly System.Windows.Forms.Timer timer = new();
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem toggleItem = new();
     private readonly NotifyIcon icon;
@@ -16,6 +16,7 @@ internal sealed class TrayApplication : ApplicationContext
     private MainWindow? window;
     private Form? openDialog;
     private (RoutingProblem Problem, bool SharedAudio) routingNotice;
+    private bool routingActive;
     private bool disposed;
 
     private enum RoutingProblem { None, Apps, Devices }
@@ -38,7 +39,7 @@ internal sealed class TrayApplication : ApplicationContext
                 OpenWindow();
             }
         };
-        timer.Tick += (_, _) => UpdateRouting();
+        timer.Tick += (_, _) => SampleSessions();
         RefreshStatus();
         icon.Visible = true;
         if (!HasRules)
@@ -48,6 +49,7 @@ internal sealed class TrayApplication : ApplicationContext
     }
 
     private bool HasRules => assignments.Count != 0 || exceptions.Count != 0;
+    private bool Monitoring => window?.Monitoring == true;
 
     private static Dictionary<string, string?> LoadRules(Func<Dictionary<string, string?>> load, string warning)
     {
@@ -96,7 +98,14 @@ internal sealed class TrayApplication : ApplicationContext
         {
             var displays = new DisplayOutputsPage(assignments, ApplyDisplayOutputs);
             window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
-            window.FormClosed += (_, _) => window = null;
+            window.MonitoringChanged += ScheduleSamples;
+            window.VisibleChanged += (_, _) => ScheduleSamples();
+            window.Resize += (_, _) => ScheduleSamples();
+            window.FormClosed += (_, _) =>
+            {
+                window = null;
+                ScheduleSamples();
+            };
             RefreshStatus();
             window.Show();
         }
@@ -151,7 +160,7 @@ internal sealed class TrayApplication : ApplicationContext
     {
         if (!HasRules)
         {
-            timer.Stop();
+            routingActive = false;
         }
         router.ResetSamples();
         routingNotice = default;
@@ -160,14 +169,14 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void ToggleRouting()
     {
-        if (timer.Enabled)
+        if (routingActive)
         {
-            timer.Stop();
+            routingActive = false;
         }
         else if (HasRules)
         {
             router.ResetSamples();
-            timer.Start();
+            routingActive = true;
         }
         else
         {
@@ -182,16 +191,40 @@ internal sealed class TrayApplication : ApplicationContext
         RefreshStatus();
     }
 
-    private void UpdateRouting()
+    private void ScheduleSamples()
     {
+        timer.Interval = routingActive ? 160 : 500;
+        timer.Enabled = routingActive || Monitoring;
+    }
+
+    private void SampleSessions()
+    {
+        if (!routingActive && !Monitoring)
+        {
+            return;
+        }
+
+        SessionSnapshot? snapshot = null;
         try
         {
-            var (complete, sharedAcrossDisplays) = router.Update(assignments, exceptions);
-            SetRoutingNotice(complete ? RoutingProblem.None : RoutingProblem.Apps, sharedAcrossDisplays);
+            snapshot = router.ReadSessions(assignments, exceptions);
+            if (routingActive)
+            {
+                var (complete, sharedAcrossDisplays) = router.Update(snapshot);
+                SetRoutingNotice(complete ? RoutingProblem.None : RoutingProblem.Apps, sharedAcrossDisplays);
+            }
         }
         catch (COMException)
         {
-            SetRoutingNotice(RoutingProblem.Devices, false);
+            if (routingActive)
+            {
+                SetRoutingNotice(RoutingProblem.Devices, false);
+            }
+        }
+
+        if (Monitoring)
+        {
+            window!.ShowSnapshot(snapshot, routingActive);
         }
     }
 
@@ -206,19 +239,20 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void RefreshStatus()
     {
-        Icon statusIcon = timer.Enabled ? AppIcons.Application : AppIcons.Paused;
+        ScheduleSamples();
+        Icon statusIcon = routingActive ? AppIcons.Application : AppIcons.Paused;
         if (icon.Icon != statusIcon)
         {
             icon.Icon = statusIcon;
         }
 
-        string label = timer.Enabled ? "Pause &routing" : "Start &routing";
+        string label = routingActive ? "Pause &routing" : "Start &routing";
         if (toggleItem.Text != label)
         {
             toggleItem.Text = label;
         }
 
-        string status = !timer.Enabled ? "Routing paused" : routingNotice switch
+        string status = !routingActive ? "Routing paused" : routingNotice switch
         {
             (RoutingProblem.Apps, _) => "Some apps could not be routed",
             (RoutingProblem.Devices, _) => "Waiting for audio devices",
@@ -237,11 +271,12 @@ internal sealed class TrayApplication : ApplicationContext
             RoutingProblem.Devices => "Waiting for Windows to reconnect audio devices.",
             _ => null
         };
-        window?.UpdateRoutingStatus(timer.Enabled, HasRules, message, routingNotice.SharedAudio);
+        window?.UpdateRoutingStatus(routingActive, HasRules, message, routingNotice.SharedAudio);
     }
 
     protected override void ExitThreadCore()
     {
+        routingActive = false;
         timer.Stop();
         openDialog?.Close();
         window?.Close();

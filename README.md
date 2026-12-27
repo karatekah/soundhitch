@@ -28,17 +28,44 @@ From a Windows 11 desktop session, run a development build from the checkout:
 dotnet run --project src/SoundHitch -- tray
 ```
 
-Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has three tabs:
+Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has four tabs:
 
-- **Overview** shows the current routing status. Select **Start routing** or **Pause routing** to control it. SoundHitch starts paused each time it opens.
+- **Overview** shows live audio routes by app. Select **Start routing** or **Pause routing** to control it. SoundHitch starts paused each time it opens.
 - **Displays** lets you choose an output for each display. Select **Save display outputs** to apply the changes. Your assignments are saved in `%LOCALAPPDATA%\SoundHitch\outputs.json`.
 - **Apps** lets you choose a window to follow or give an application a fixed output.
+- **Sessions** compares each active audio session's configured output with the device Windows reports, even while routing is paused.
 
 In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
 
 Look for the blue monitor icon. A waveform indicates active routing, and pause bars indicate paused routing. The tooltip gives the status in text.
 
 An app keeps its current output while its windows span different displays. When that prevents a switch, **Overview** explains why and offers **Choose a window to follow**. You can also move the app's windows onto the same display to resume automatic routing. If an assigned device is unavailable, routing uses the Windows default output. **Pause routing** keeps the current outputs. Closing the window returns you to the notification area. **Exit** in the tray menu restores changes for apps that are still running and preserves any manual output changes made in Windows.
+
+## Check an app’s audio route
+
+Open **Overview** while an app is playing audio. Each row shows the app’s icon and name, its display number, the output Windows reports and a status. In a narrow window, display numbers appear below the app name. The panel uses the executable name and a generic icon when it cannot load app details.
+
+**Display rule**, **Fixed output** and **Followed window** identify the rule that matches the current output. While paused, you can compare routes without changing them. **Different output** means the actual device differs from the rule. Check **Sessions** to see both devices.
+
+SoundHitch groups processes from the same executable. If the app has several active outputs, the row lists each device once. A **Display conflict** takes priority over **Multiple outputs** so you can see when choosing a window would resolve the conflict.
+
+## Monitor audio sessions
+
+Open **Sessions** and play audio in an app. Each row shows the executable, audio process ID, display number, configured output, actual output and status. An app with multiple active streams can appear more than once. A browser's audio process can differ from the process that owns its window.
+
+When connected outputs have the same name, **Sessions** and the device selectors use the same numbered labels, such as **HDMI #1** and **HDMI #2**. These numbers distinguish audio devices. The **Display** column uses the screen numbers shown by **Identify displays**.
+
+Both live views use the same sample as the router. While routing is paused, SoundHitch reads sessions every half second only when **Overview** or **Sessions** is visible. Minimizing the window, closing it to the tray or selecting another tab stops these read-only checks. You can inspect sessions before setting up any rules.
+
+| Status | Meaning |
+| --- | --- |
+| Matches | The session is on the configured device. A Windows default rule uses the current default device for comparison. |
+| Different output | Windows still reports another device. This can happen during a switch or while routing is paused. |
+| Display conflict | The app spans displays and has no single target. Choose a window to follow in **Apps** or assign a fixed output. |
+| Using default | The saved device is unavailable and Windows reports the session on the default device. |
+| No assignment / No window / Waiting for window | The app has no applicable rule, no visible window or no stable display yet. |
+
+An unavailable saved device is labeled **Unavailable device**. If Windows cannot identify a process, the session still shows its process ID and observed output. A dash means there is no single display or configured output to report.
 
 ## Follow a specific window
 

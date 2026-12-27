@@ -2,7 +2,24 @@ using System.Runtime.InteropServices;
 
 namespace SoundHitch;
 
-internal sealed record AudioEndpoint(string Id, string Name, bool IsDefault);
+internal sealed record AudioEndpoint(string Id, string Name, bool IsDefault)
+{
+    internal static Dictionary<string, string> Labels(IEnumerable<AudioEndpoint> outputs)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in outputs.GroupBy(output => output.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            // Equal device names must be numbered consistently across refreshes and selectors.
+            var devices = group.OrderBy(output => output.Id, StringComparer.OrdinalIgnoreCase).ToArray();
+            for (int i = 0; i < devices.Length; i++)
+            {
+                var device = devices[i];
+                labels.Add(device.Id, devices.Length == 1 ? device.Name : $"{device.Name} #{i + 1}");
+            }
+        }
+        return labels;
+    }
+}
 
 internal static partial class CoreAudio
 {

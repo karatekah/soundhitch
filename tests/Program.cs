@@ -24,7 +24,7 @@ CheckOutput("fixed output takes priority", ["Display 2"], new("headphones", null
 CheckOutput("fixed output with windows on two displays", ["Display 1", "Display 2"], new("headphones", null));
 CheckOutput("fixed output without a visible window", [], new("headphones", null));
 available.Remove("headphones");
-CheckOutput("disconnected fixed output falls back to default", ["Display 2"], new(null, null));
+CheckOutput("disconnected fixed output falls back to default", ["Display 2"], new(null, null, "headphones"));
 exceptions["brave.exe"] = null;
 CheckOutput("fixed Windows default", ["Display 2"], new(null, null));
 exceptions.Clear();
@@ -54,7 +54,8 @@ CheckConflict("a window with no stable display yet", ["Display 1", null], false)
 assignments.Clear();
 CheckConflict("windows with no display assignments", ["Display 1", "Display 2"], false);
 
-Console.WriteLine("Desktop routing checks passed.");
+SessionMonitorChecks.Run();
+Console.WriteLine("Desktop routing and session monitor checks passed.");
 
 void CheckConflict(string scenario, string?[] windows, bool expected)
 {

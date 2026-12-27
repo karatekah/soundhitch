@@ -1,5 +1,3 @@
-using System.Windows.Forms.Automation;
-
 namespace SoundHitch;
 
 internal sealed class MainWindow : Form
@@ -7,13 +5,7 @@ internal sealed class MainWindow : Form
     private readonly TabControl tabs = new() { AccessibleName = "SoundHitch sections", Dock = DockStyle.Fill };
     private readonly DisplayOutputsPage displays;
     private readonly Font headingFont;
-    private readonly Label status;
-    private readonly Label explanation;
-    private readonly Label routingNotice;
-    private readonly Label sharedAudioNotice;
-    private readonly Button routingAction = new() { AutoSize = true };
-    private readonly Button chooseWindow = new() { Text = "&Choose a window to follow…", AutoSize = true };
-    private bool canStart;
+    private readonly OverviewPage overview;
 
     internal MainWindow(DisplayOutputsPage displays, Action toggleRouting, Action openFollowWindow, Action openFixedOutputs)
     {
@@ -22,33 +14,11 @@ internal sealed class MainWindow : Form
         Icon = AppIcons.Application;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(588, 385);
+        ClientSize = new Size(860, 492);
         MinimumSize = new Size(428, 310);
         headingFont = new Font(Font.FontFamily, 14, FontStyle.Bold);
 
-        TabPage overview = new("Overview") { AutoScroll = true, UseVisualStyleBackColor = true };
-        var overviewLayout = CreateLayout(overview);
-        status = AddText(overviewLayout, "", 8, headingFont);
-        status.LiveSetting = AutomationLiveSetting.Polite;
-        explanation = AddText(overviewLayout, "", 14);
-        AddButton(overviewLayout, routingAction);
-        routingNotice = AddText(overviewLayout, "", 14);
-        routingNotice.LiveSetting = AutomationLiveSetting.Polite;
-        sharedAudioNotice = AddText(overviewLayout, "", 8);
-        sharedAudioNotice.LiveSetting = AutomationLiveSetting.Polite;
-        AddButton(overviewLayout, chooseWindow);
-        routingAction.Click += (_, _) =>
-        {
-            if (canStart)
-            {
-                toggleRouting();
-            }
-            else
-            {
-                ShowDisplays();
-            }
-        };
-        chooseWindow.Click += (_, _) => openFollowWindow();
+        overview = new OverviewPage(headingFont, toggleRouting, ShowDisplays, openFollowWindow);
 
         TabPage apps = new("Apps") { AutoScroll = true, UseVisualStyleBackColor = true };
         var appsLayout = CreateLayout(apps);
@@ -63,16 +33,39 @@ internal sealed class MainWindow : Form
         AddButton(appsLayout, fixedOutput);
         fixedOutput.Click += (_, _) => openFixedOutputs();
 
-        tabs.TabPages.AddRange([overview, displays, apps]);
+        Sessions = new SessionsPage(headingFont);
+        tabs.TabPages.AddRange([overview, displays, apps, Sessions]);
         tabs.Selected += (_, args) =>
         {
+            MonitoringChanged?.Invoke();
             if (args.TabPage == displays)
             {
                 displays.RefreshDisplays();
             }
         };
         Controls.Add(tabs);
-        Shown += (_, _) => tabs.Select();
+        Shown += (_, _) =>
+        {
+            tabs.Select();
+            MonitoringChanged?.Invoke();
+        };
+    }
+
+    internal SessionsPage Sessions { get; }
+    internal event Action? MonitoringChanged;
+    internal bool Monitoring => Visible && WindowState != FormWindowState.Minimized &&
+        (tabs.SelectedTab == overview || tabs.SelectedTab == Sessions);
+
+    internal void ShowSnapshot(SessionSnapshot? snapshot, bool active)
+    {
+        if (tabs.SelectedTab == overview)
+        {
+            overview.ShowSnapshot(snapshot);
+        }
+        else if (tabs.SelectedTab == Sessions)
+        {
+            Sessions.ShowSnapshot(snapshot, active);
+        }
     }
 
     internal void ShowDisplays()
@@ -81,26 +74,8 @@ internal sealed class MainWindow : Form
         displays.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
     }
 
-    internal void UpdateRoutingStatus(bool active, bool hasRules, string? notice, bool sharedAudio)
-    {
-        canStart = hasRules;
-        status.Text = active ? "Routing active" : hasRules ? "Routing paused" : "Set up your displays";
-        explanation.Text = active
-            ? "Audio follows eligible apps when you move their windows between configured displays."
-            : hasRules
-                ? "Start routing to let each app’s audio follow its window."
-                : "Choose an audio output for each display you want to use, then start routing.";
-        routingAction.Text = active ? "&Pause routing" : hasRules ? "&Start routing" : "&Set up displays";
-        routingNotice.Visible = notice is not null;
-        routingNotice.Text = notice ?? "";
-        sharedAudioNotice.Visible = sharedAudio;
-        sharedAudioNotice.Text = sharedAudio ? "Some apps have windows on multiple displays. Their audio stays on its current output." : "";
-        if (!sharedAudio && chooseWindow.Focused)
-        {
-            routingAction.Select();
-        }
-        chooseWindow.Visible = sharedAudio;
-    }
+    internal void UpdateRoutingStatus(bool active, bool hasRules, string? notice, bool sharedAudio) =>
+        overview.UpdateRoutingStatus(active, hasRules, notice, sharedAudio);
 
     private static TableLayoutPanel CreateLayout(TabPage page)
     {

@@ -32,7 +32,7 @@ internal sealed class DesktopRouter : IDisposable
         previousDisplays.Remove(path);
     }
 
-    internal (bool Complete, bool SharedAcrossDisplays) Update(IReadOnlyDictionary<string, string?> assignments,
+    internal SessionSnapshot ReadSessions(IReadOnlyDictionary<string, string?> assignments,
         IReadOnlyDictionary<string, string?> exceptions)
     {
         var paths = new Dictionary<int, string?>();
@@ -48,19 +48,6 @@ internal sealed class DesktopRouter : IDisposable
             return path;
         }
 
-        var sessions = CoreAudio.ListActiveSessions()
-            .Select(session => (Pid: (int)session.ProcessId, Path: GetPath((int)session.ProcessId)))
-            .Where(session => session.Path is not null)
-            .ToLookup(session => session.Path!, session => session.Pid, StringComparer.OrdinalIgnoreCase);
-        var windows = DesktopWindows.List()
-            .Select(window => (Window: window, Path: GetPath(window.ProcessId)))
-            .Where(entry => entry.Path is not null && sessions.Contains(entry.Path))
-            .ToLookup(entry => entry.Path!, entry => entry.Window, StringComparer.OrdinalIgnoreCase);
-        var displays = DisplayCatalog.GetDisplays().ToDictionary(display => display.DeviceName, StringComparer.OrdinalIgnoreCase);
-        var available = CoreAudio.ListOutputs().Select(output => output.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool complete = true;
-        bool sharedAcrossDisplays = false;
         foreach (var (path, window) in references)
         {
             if (!DesktopWindows.Exists(window))
@@ -70,19 +57,26 @@ internal sealed class DesktopRouter : IDisposable
             }
         }
 
-        foreach (var session in sessions)
+        var sessions = CoreAudio.ListActiveSessions();
+        return sessions.Count == 0 ? SessionSnapshot.Empty :
+            SessionSnapshot.Analyze(sessions, DesktopWindows.List(), DisplayCatalog.GetDisplays(), CoreAudio.ListOutputs(),
+                GetPath, assignments, exceptions, references);
+    }
+
+    internal (bool Complete, bool SharedAcrossDisplays) Update(SessionSnapshot snapshot)
+    {
+        var samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool complete = true;
+        bool sharedAcrossDisplays = false;
+        foreach (var app in snapshot.Apps)
         {
-            string path = session.Key;
-            WindowIdentity? reference = references.TryGetValue(path, out WindowIdentity window) ? window : null;
-            IEnumerable<string?> windowDisplays = GetRoutingDisplays(windows[path], reference);
-            OutputTarget? target = ResolveOutput(path, windowDisplays, displays, assignments, exceptions, available);
-            if (target is null)
+            sharedAcrossDisplays |= app.Conflict;
+            if (app.Path is not { } path || app.Target is not { } target)
             {
-                sharedAcrossDisplays |= HasConflictingDisplays(windowDisplays, displays, assignments);
                 continue;
             }
 
-            if (target.Value.DisplayKey is { } key)
+            if (target.DisplayKey is { } key)
             {
                 samples[path] = key;
                 if (!previousDisplays.TryGetValue(path, out string? previous) || previous != key)
@@ -93,7 +87,7 @@ internal sealed class DesktopRouter : IDisposable
 
             try
             {
-                Apply(path, session.First(), target.Value.EndpointId);
+                Apply(path, (int)app.Sessions.First().ProcessId, target.EndpointId);
             }
             catch (Exception error) when (error is COMException or Win32Exception)
             {
@@ -141,7 +135,9 @@ internal sealed class DesktopRouter : IDisposable
             displayKey = display.Key;
         }
 
-        return new OutputTarget(output is not null && available.Contains(output) ? output : null, displayKey);
+        return output is not null && !available.Contains(output)
+            ? new OutputTarget(null, displayKey, output)
+            : new OutputTarget(output, displayKey);
     }
 
     internal static string? GetSharedDisplay(IEnumerable<string?> windows)
@@ -284,7 +280,7 @@ internal sealed class DesktopRouter : IDisposable
 
     public void Dispose() => policy?.Dispose();
 
-    internal readonly record struct OutputTarget(string? EndpointId, string? DisplayKey);
+    internal readonly record struct OutputTarget(string? EndpointId, string? DisplayKey, string? UnavailableId = null);
 
     private sealed class AppRoute(TemporaryOutput output, int pid)
     {

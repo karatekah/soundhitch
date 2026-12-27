@@ -10,9 +10,9 @@ internal sealed record OutputChoice(string Label, bool Assigned, string? Endpoin
         selection.Items.Clear();
         selection.Items.Add(new OutputChoice(unassignedLabel, false, null));
         selection.Items.Add(new OutputChoice("Windows default output", true, null));
-        foreach (AudioEndpoint output in outputs.OrderBy(output => output.Name, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var (id, label) in AudioEndpoint.Labels(outputs).OrderBy(pair => pair.Value, StringComparer.CurrentCultureIgnoreCase))
         {
-            selection.Items.Add(new OutputChoice(output.Name, true, output.Id));
+            selection.Items.Add(new OutputChoice(label, true, id));
         }
 
         if (!hasAssignment)
