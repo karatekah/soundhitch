@@ -11,7 +11,7 @@ internal sealed class FollowWindowForm : Form
     };
 
     internal FollowWindowForm(IReadOnlyDictionary<string, WindowIdentity> references,
-        IReadOnlyDictionary<string, string?> exceptions)
+        IReadOnlyDictionary<string, string?> exceptions, string? onlyApp = null)
     {
         Text = "Choose a window to follow";
         Icon = AppIcons.Application;
@@ -27,6 +27,11 @@ internal sealed class FollowWindowForm : Form
             Margin = new Padding(3, 0, 3, 8)
         };
         var heading = new Label { Text = "Open &windows", AutoSize = true, TabIndex = 0 };
+        if (onlyApp is not null)
+        {
+            Text = $"Follow a window · {Path.GetFileName(onlyApp)}";
+            instructions.Text = "Choose a window to guide this app’s audio until it closes. This replaces any fixed output.";
+        }
         var follow = new Button { Text = "&Follow window", AutoSize = true, TabIndex = 0 };
         var automatic = new Button { Text = "Use &automatic routing", AutoSize = true, TabIndex = 1 };
         var close = new Button { Text = "&Cancel", AutoSize = true, DialogResult = DialogResult.Cancel, TabIndex = 2 };
@@ -66,7 +71,8 @@ internal sealed class FollowWindowForm : Form
                 paths.Add(window.ProcessId, path);
             }
 
-            if (path is null || string.IsNullOrWhiteSpace(window.Title))
+            if (path is null || string.IsNullOrWhiteSpace(window.Title) ||
+                (onlyApp is not null && !StringComparer.OrdinalIgnoreCase.Equals(path, onlyApp)))
             {
                 continue;
             }
@@ -81,10 +87,11 @@ internal sealed class FollowWindowForm : Form
         void UpdateButtons()
         {
             var choice = windows.SelectedItem as WindowChoice;
-            follow.Enabled = choice is not null && !exceptions.ContainsKey(choice.Path);
+            follow.Enabled = choice is not null && (onlyApp is not null || !exceptions.ContainsKey(choice.Path));
             automatic.Enabled = choice is not null && references.ContainsKey(choice.Path);
         }
 
+        automatic.Visible = onlyApp is null;
         windows.SelectedIndexChanged += (_, _) => UpdateButtons();
         follow.Click += (_, _) => Apply(followWindow: true);
         automatic.Click += (_, _) => Apply(followWindow: false);

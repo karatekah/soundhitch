@@ -13,6 +13,22 @@ internal static class SessionMonitorChecks
         var assignments = new Dictionary<string, string?> { ["laptop"] = "speakers", ["monitor"] = "hdmi" };
         var exceptions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var references = new Dictionary<string, WindowIdentity>(StringComparer.OrdinalIgnoreCase);
+        var original = new Dictionary<string, string?> { ["Other.exe"] = "speakers" };
+        int saves = 0;
+        void Save(Dictionary<string, string?> rules) => saves++;
+        var pinned = TrayApplication.UpdateFixedOutput(original, "Browser.exe", new("Monitor", true, "hdmi"), Save);
+        var standard = TrayApplication.UpdateFixedOutput(pinned, "browser.exe", new("Default", true, null), Save);
+        var automatic = TrayApplication.UpdateFixedOutput(standard, "browser.exe", null, Save);
+        TrayApplication.UpdateFixedOutput(automatic, "browser.exe", null, Save);
+        if (saves != 3 || original.Count != 1 || pinned["browser.exe"] != "hdmi" ||
+            standard["Browser.exe"] != null || automatic.Count != 1 || automatic["other.exe"] != "speakers")
+            throw new InvalidOperationException("Quick routing must preserve other apps and distinguish default from automatic.");
+        try
+        {
+            TrayApplication.UpdateFixedOutput(pinned, "browser.exe", null, _ => throw new IOException());
+            throw new InvalidOperationException("Save failure was ignored.");
+        }
+        catch (IOException) when (pinned["browser.exe"] == "hdmi") { }
         var video = new DesktopWindow(new(101, 1, 10), displays[1].DeviceName, "Video");
         var browserAudio = new AudioSession(20, "speakers", 0);
 

@@ -52,6 +52,7 @@ internal sealed class MainWindow : Form
     }
 
     internal SessionsPage Sessions { get; }
+    internal OverviewGrid Routes => overview.Routes;
     internal event Action? MonitoringChanged;
     internal bool Monitoring => Visible && WindowState != FormWindowState.Minimized &&
         (tabs.SelectedTab == overview || tabs.SelectedTab == Sessions);

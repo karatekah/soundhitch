@@ -98,6 +98,7 @@ internal sealed class TrayApplication : ApplicationContext
         {
             var displays = new DisplayOutputsPage(assignments, ApplyDisplayOutputs);
             window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
+            window.Routes.RouteRequested += ShowRouteMenu;
             window.MonitoringChanged += ScheduleSamples;
             window.VisibleChanged += (_, _) => ScheduleSamples();
             window.Resize += (_, _) => ScheduleSamples();
@@ -121,6 +122,74 @@ internal sealed class TrayApplication : ApplicationContext
     {
         assignments = outputs;
         RulesChanged();
+    }
+
+    private void ShowRouteMenu(string path, Point location)
+    {
+        if (window is not { } owner || openDialog is not null) return;
+        var popup = new ContextMenuStrip();
+        popup.Closed += (_, _) => owner.BeginInvoke(new Action(popup.Dispose));
+        bool fixedOutput = exceptions.TryGetValue(path, out string? endpoint);
+        bool following = !fixedOutput && router.References.ContainsKey(path);
+        popup.Items.Add(new ToolStripLabel(Path.GetFileName(path)) { ToolTipText = path });
+        popup.Items.Add(new ToolStripSeparator());
+        popup.Items.Add(new ToolStripMenuItem("&Automatic by display", null,
+            (_, _) => ApplyRoute(path, null, null)) { Checked = !fixedOutput && !following });
+        popup.Items.Add(new ToolStripMenuItem("&Follow a window…", null, (_, _) =>
+            OpenConfiguration(() => new FollowWindowForm(router.References, exceptions, path),
+                form => ApplyRoute(path, null, form.Reference, refresh: false))) { Checked = following });
+        popup.Items.Add(new ToolStripSeparator());
+        popup.Items.Add(new ToolStripLabel("Fixed output"));
+        void AddOutput(string label, string? id)
+        {
+            var choice = new OutputChoice(label, true, id);
+            popup.Items.Add(new ToolStripMenuItem(label.Replace("&", "&&"), null,
+                (_, _) => ApplyRoute(path, choice, null))
+            {
+                Checked = fixedOutput && StringComparer.OrdinalIgnoreCase.Equals(endpoint, id)
+            });
+        }
+        AddOutput("Windows default output", null);
+        try
+        {
+            var labels = AudioEndpoint.Labels(CoreAudio.ListOutputs());
+            foreach (var (id, label) in labels.OrderBy(pair => pair.Value, StringComparer.CurrentCultureIgnoreCase))
+                AddOutput(label, id);
+            if (fixedOutput && endpoint is not null && !labels.ContainsKey(endpoint))
+                popup.Items.Add(new ToolStripMenuItem("Unavailable saved output") { Checked = true, Enabled = false });
+        }
+        catch (COMException)
+        {
+            popup.Items.Add(new ToolStripMenuItem("Devices unavailable") { Enabled = false });
+        }
+        popup.Show(location, ToolStripDropDownDirection.BelowLeft);
+    }
+
+    internal static Dictionary<string, string?> UpdateFixedOutput(Dictionary<string, string?> current,
+        string path, OutputChoice? choice, Action<Dictionary<string, string?>> save)
+    {
+        var next = new Dictionary<string, string?>(current, StringComparer.OrdinalIgnoreCase);
+        if (choice is { Assigned: true })
+            next[path] = choice.EndpointId;
+        else if (!next.Remove(path))
+            return current;
+        save(next);
+        return next;
+    }
+
+    private void ApplyRoute(string path, OutputChoice? choice, WindowIdentity? reference, bool refresh = true)
+    {
+        try
+        {
+            exceptions = UpdateFixedOutput(exceptions, path, choice, OutputSettings.SaveExceptions);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowWarning($"Could not save the routing rule. {error.Message}");
+            return;
+        }
+        router.SetReference(path, reference);
+        if (refresh) RulesChanged();
     }
 
     private void OpenFixedOutputs() => OpenConfiguration(() => new AppExceptionsForm(exceptions), form => exceptions = form.Exceptions);

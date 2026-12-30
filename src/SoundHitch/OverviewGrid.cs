@@ -11,6 +11,7 @@ internal sealed class OverviewGrid : DataGridView
     private readonly Font emphasis;
     private OverviewRow[] displayed = [];
     private bool compact;
+    internal event Action<string, Point>? RouteRequested;
 
     internal OverviewGrid()
     {
@@ -41,6 +42,17 @@ internal sealed class OverviewGrid : DataGridView
         AddColumn("Display", 14);
         AddColumn("Current output", 35);
         AddColumn("Status", 25);
+        Columns.Add(new DataGridViewButtonColumn
+        {
+            HeaderText = "Route",
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+            SortMode = DataGridViewColumnSortMode.NotSortable,
+            DefaultCellStyle = new DataGridViewCellStyle { Padding = new Padding(3, 6, 3, 6) }
+        });
+        CellContentClick += (_, e) =>
+        {
+            if (e.ColumnIndex == 4 && e.RowIndex >= 0) OpenRoute(e.RowIndex);
+        };
         Columns[0].DefaultCellStyle.Font = emphasis;
         Columns[1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         Columns[1].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
@@ -48,6 +60,23 @@ internal sealed class OverviewGrid : DataGridView
         DpiChangedAfterParent += (_, _) => UpdateMetrics();
         ClientSizeChanged += (_, _) => FitColumns();
         CellPainting += PaintIndicator;
+    }
+
+    private void OpenRoute(int index)
+    {
+        if (Rows[index].Tag is not OverviewRow { Path: { } path }) return;
+        var bounds = GetCellDisplayRectangle(4, index, true);
+        RouteRequested?.Invoke(path, PointToScreen(new Point(bounds.Right, bounds.Bottom)));
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Enter && CurrentRow is { } row)
+        {
+            OpenRoute(row.Index);
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 
     private void AddColumn(string title, int weight) => Columns.Add(new DataGridViewTextBoxColumn
@@ -62,6 +91,7 @@ internal sealed class OverviewGrid : DataGridView
         ColumnHeadersDefaultCellStyle.Padding = new Padding(LogicalToDeviceUnits(7));
         DefaultCellStyle.Padding = new Padding(LogicalToDeviceUnits(8));
         RowTemplate.MinimumHeight = LogicalToDeviceUnits(48);
+        Columns[4].Width = LogicalToDeviceUnits(72);
         foreach (DataGridViewRow row in Rows)
         {
             row.MinimumHeight = RowTemplate.MinimumHeight;
@@ -72,8 +102,8 @@ internal sealed class OverviewGrid : DataGridView
     // Keep the display number beside the app when a separate column won't fit.
     private void FitColumns(bool force = false)
     {
-        bool wide = ClientSize.Width >= LogicalToDeviceUnits(550);
-        bool narrow = ClientSize.Width < LogicalToDeviceUnits(405);
+        bool wide = ClientSize.Width >= LogicalToDeviceUnits(622);
+        bool narrow = ClientSize.Width < LogicalToDeviceUnits(477);
         if (!force && Columns[1].Visible == wide && compact == narrow)
         {
             return;
@@ -126,7 +156,9 @@ internal sealed class OverviewGrid : DataGridView
             }
             var row = Rows[i];
             row.Tag = app;
-            row.SetValues(AppLabel(app), app.Display, app.Output, app.Status);
+            row.Cells[4] = app.Path is null ? new DataGridViewTextBoxCell() : new DataGridViewButtonCell();
+            row.SetValues(AppLabel(app), app.Display, app.Output, app.Status, app.Path is null ? "—" : "Route…");
+            row.Cells[4].ToolTipText = app.Path is null ? "Application path unavailable" : $"Route {Identity(app).Name} (Enter)";
             row.Cells[0].ToolTipText = app.Path ?? app.Application;
             row.Cells[0].Tag = Identity(app).Icon;
             row.Cells[3].Style.ForeColor = StatusColor(app.Indicator);

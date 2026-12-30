@@ -5,6 +5,7 @@ namespace SoundHitch;
 internal sealed class OverviewPage : TabPage
 {
     private readonly OverviewGrid grid = new() { Visible = false, TabIndex = 1 };
+    internal OverviewGrid Routes => grid;
     private readonly Panel content = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, TabIndex = 1 };
     private readonly Bitmap activeIcon = AppIcons.Application.ToBitmap();
     private readonly Bitmap pausedIcon = AppIcons.Paused.ToBitmap();

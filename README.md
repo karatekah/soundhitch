@@ -8,6 +8,16 @@ The desktop app runs in the Windows notification area. Click the SoundHitch icon
 
 Download **SoundHitch-win-x64.exe** from [GitHub Releases](https://github.com/karatekah/soundhitch/releases/latest) and run it on Windows 11 x64. The portable build includes the .NET runtime. Click the SoundHitch icon in the notification area to open the control window.
 
+### Quick routing in v1.0.3
+
+In **Overview**, select **Route…** on an app or press **Enter** on its row. The check mark shows the current rule. Changes affect all audio sessions from that executable. While paused, changes take effect when you start routing.
+
+- Choose a device or **Windows default output** to save a fixed output and stop following a window.
+- Choose **Follow a window…** to resolve a conflict between displays. Select a window from that app to replace its fixed output. When the window closes, automatic routing resumes.
+- Choose **Automatic by display** to clear both overrides. Set up display outputs in **Displays** first. If the windows still span conflicting displays, the app keeps its current output.
+
+If Windows cannot identify the executable, the route action is unavailable.
+
 ### Build from source
 
 From the repository root with the .NET 10 SDK installed, run:
