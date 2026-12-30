@@ -12,7 +12,15 @@ Download **SoundHitch-win-x64.exe** from [GitHub Releases](https://github.com/ka
 
 In **Settings**, select **Start SoundHitch with Windows** to launch it in the notification area when you sign in. This is off by default and applies only to your Windows account. Clear the checkbox to disable it. Changes are saved immediately.
 
-Routing starts paused. Click the tray icon and choose **Start routing** when ready. If you move or rename the portable executable, clear the checkbox and select it again from the new location. If Windows has disabled SoundHitch under **Startup apps**, re-enable it there too.
+If you move or rename the portable executable, clear the checkbox and select it again from the new location. If Windows has disabled SoundHitch under **Startup apps**, re-enable it there too.
+
+### Remember routing state
+
+**Settings → Remember routing state** is on by default. The first launch after installation or an upgrade from v1.0.4 starts paused. After you choose **Start routing** or **Pause routing**, SoundHitch saves your choice immediately in `%LOCALAPPDATA%\SoundHitch\routing.json`. It applies on the next launch, whether you open SoundHitch yourself or start it with Windows.
+
+Clear the checkbox to always start paused. Changing this option leaves the current session alone. **Exit** restores temporary output changes and keeps your startup preference. Removing the last rule clears automatic resume. If the saved state or rules cannot be read, SoundHitch starts paused.
+
+If Windows is still detecting audio devices, SoundHitch waits for a usable output and retries automatically. A missing device uses the Windows default when available. SoundHitch keeps the saved assignment and switches back when the device returns.
 
 ### Quick routing
 
@@ -44,12 +52,13 @@ From a Windows 11 desktop session, run a development build from the checkout:
 dotnet run --project src/SoundHitch -- tray
 ```
 
-Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has four tabs:
+Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has five tabs:
 
-- **Overview** shows live audio routes by app. Select **Start routing** or **Pause routing** to control it. SoundHitch starts paused each time it opens.
+- **Overview** shows live audio routes by app. Select **Start routing** or **Pause routing** to control it.
 - **Displays** lets you choose an output for each display. Select **Save display outputs** to apply the changes. Your assignments are saved in `%LOCALAPPDATA%\SoundHitch\outputs.json`.
 - **Apps** lets you choose a window to follow or give an application a fixed output.
 - **Sessions** compares each active audio session's configured output with the device Windows reports, even while routing is paused.
+- **Settings** controls launch at sign-in and whether SoundHitch remembers the routing state.
 
 In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
 

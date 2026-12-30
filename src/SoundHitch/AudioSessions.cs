@@ -6,14 +6,18 @@ internal sealed record AudioSession(uint ProcessId, string EndpointId, float Pea
 
 internal static partial class CoreAudio
 {
-    internal static IReadOnlyList<AudioSession> ListActiveSessions()
+    internal static IReadOnlyList<AudioSession> ListActiveSessions() => ListActiveSessions(out _);
+
+    internal static IReadOnlyList<AudioSession> ListActiveSessions(out bool hasOutputs)
     {
+        hasOutputs = false;
         var sessions = new List<AudioSession>();
         var enumerator = (IDeviceEnumerator)new DeviceEnumerator();
         try
         {
             foreach (IDevice device in EnumerateOutputs(enumerator))
             {
+                hasOutputs = true;
                 device.GetId(out string endpointId);
                 Guid managerId = typeof(ISessionManager).GUID;
                 const uint inProcessServer = 1;

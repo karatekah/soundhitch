@@ -24,13 +24,33 @@ internal static class StartupChecks
             var tabs = (TabControl)form.Controls[0];
             var settings = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "Settings");
             tabs.SelectedTab = settings;
-            var check = settings.Controls[0].Controls.OfType<CheckBox>().Single();
+            var checks = settings.Controls[0].Controls.OfType<CheckBox>();
+            var check = checks.Single(c => c.Text.Contains("Windows"));
+            var remember = checks.Single(c => c.Text.Contains("Remember"));
+            bool? requested = null;
+            form.RememberRoutingChanged += value => requested = value;
+            form.UpdateRoutingStatus(true, true, null, false, true);
+            if (!remember.Checked || requested is not null)
+                throw new Exception("Reading the routing preference should not modify it.");
+            remember.AccessibilityObject.DoDefaultAction();
+            if (requested != false || startup.Read() != WindowsStartup.Registration.Off)
+                throw new Exception("Remembering routing should be independent of starting with Windows.");
+            // UI Automation's TogglePattern changes Checked without firing a mouse click.
+            remember.Checked = true;
+            if (requested != true) throw new Exception("Checkbox changes without a click must also be saved.");
+            requested = null;
+            form.UpdateRoutingStatus(true, true, null, false, false);
+            if (requested is not null) throw new Exception("Refreshing the checkbox triggered a save.");
             if (check.Checked || form.Monitoring) throw new Exception("Unexpected initial settings.");
             check.AccessibilityObject.DoDefaultAction();
-            if (!check.Checked || (string?)key.GetValue("SoundHitch") != $"\"{exe}\" --startup")
+            if (!check.Checked || remember.Checked || (string?)key.GetValue("SoundHitch") != $"\"{exe}\" --startup")
                 throw new Exception("Expected quoted startup command.");
             tabs.SelectedIndex = 0;
-            check.Checked = false;
+            startup.SetEnabled(false);
+            tabs.SelectedTab = settings;
+            if (check.Checked) throw new Exception("The startup checkbox must reflect changes outside the window.");
+            tabs.SelectedIndex = 0;
+            startup.SetEnabled(true);
             tabs.SelectedTab = settings;
             if (!check.Checked || new WindowsStartup(@"D:\SoundHitch.exe", path).Read() != WindowsStartup.Registration.OtherCopy)
                 throw new Exception("Startup registration not restored.");

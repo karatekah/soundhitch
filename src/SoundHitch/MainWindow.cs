@@ -6,6 +6,12 @@ internal sealed class MainWindow : Form
     private readonly DisplayOutputsPage displays;
     private readonly Font headingFont;
     private readonly OverviewPage overview;
+    private readonly CheckBox remember = new()
+    {
+        Text = "&Remember routing state", AutoSize = true, Margin = new Padding(3, 0, 3, 8)
+    };
+    private readonly Label nextLaunch;
+    private bool updatingRemember;
 
     internal MainWindow(DisplayOutputsPage displays, Action toggleRouting, Action openFollowWindow, Action openFixedOutputs,
         WindowsStartup? startup = null)
@@ -35,7 +41,7 @@ internal sealed class MainWindow : Form
         fixedOutput.Click += (_, _) => openFixedOutputs();
 
         Sessions = new SessionsPage(headingFont);
-        var settings = CreateSettings(startup ?? new WindowsStartup(Application.ExecutablePath));
+        var settings = CreateSettings(startup ?? new WindowsStartup(Application.ExecutablePath), out nextLaunch);
         tabs.TabPages.AddRange([overview, displays, apps, Sessions, settings]);
         tabs.Selected += (_, args) =>
         {
@@ -56,6 +62,7 @@ internal sealed class MainWindow : Form
     internal SessionsPage Sessions { get; }
     internal OverviewGrid Routes => overview.Routes;
     internal event Action? MonitoringChanged;
+    internal event Action<bool>? RememberRoutingChanged;
     internal bool Monitoring => Visible && WindowState != FormWindowState.Minimized &&
         (tabs.SelectedTab == overview || tabs.SelectedTab == Sessions);
 
@@ -77,14 +84,23 @@ internal sealed class MainWindow : Form
         displays.SelectNextControl(null, forward: true, tabStopOnly: true, nested: true, wrap: false);
     }
 
-    internal void UpdateRoutingStatus(bool active, bool hasRules, string? notice, bool sharedAudio) =>
-        overview.UpdateRoutingStatus(active, hasRules, notice, sharedAudio);
+    internal void UpdateRoutingStatus(bool active, bool hasRules, string? notice, bool sharedAudio,
+        bool rememberState = true, string? stateWarning = null)
+    {
+        overview.UpdateRoutingStatus(active, hasRules, stateWarning ?? notice, sharedAudio);
+        updatingRemember = true;
+        remember.Checked = rememberState;
+        updatingRemember = false;
+        nextLaunch.Text = stateWarning ?? (!rememberState ? "SoundHitch will always start with routing paused."
+            : active ? "Routing will resume the next time SoundHitch opens."
+            : "Routing will stay paused the next time SoundHitch opens.");
+    }
 
-    private TabPage CreateSettings(WindowsStartup startup)
+    private TabPage CreateSettings(WindowsStartup startup, out Label routingSummary)
     {
         TabPage page = new("Settings") { AutoScroll = true, UseVisualStyleBackColor = true };
         var layout = CreateLayout(page);
-        AddText(layout, "Windows startup", 16, headingFont);
+        var startupTitle = AddText(layout, "Windows startup", 12, headingFont);
         var check = new CheckBox
         {
             Text = "&Start SoundHitch with Windows",
@@ -92,12 +108,32 @@ internal sealed class MainWindow : Form
             Margin = new Padding(3, 0, 3, 8)
         };
         layout.Controls.Add(check);
-        AddText(layout, "When you sign in, SoundHitch opens in the notification area with routing paused.", 12);
-        var message = AddText(layout, "", 8);
+        AddText(layout, "Open in the notification area at sign-in.", 0);
+        var message = AddText(layout, "", 0);
         message.UseMnemonic = false;
+        var routingTitle = AddText(layout, "Audio routing", 12, headingFont);
+        layout.Controls.Add(remember);
+        remember.CheckedChanged += (_, _) =>
+        {
+            if (!updatingRemember) RememberRoutingChanged?.Invoke(remember.Checked);
+        };
+        routingSummary = AddText(layout, "", 0);
+        void FitSettings()
+        {
+            bool compact = page.ClientSize.Height < page.LogicalToDeviceUnits(320);
+            layout.Padding = new Padding(compact ? 8 : 20);
+            startupTitle.Margin = new Padding(3, 0, 3, compact ? 4 : 12);
+            routingTitle.Margin = new Padding(3, compact ? 10 : 24, 3, compact ? 4 : 12);
+            check.Margin = remember.Margin = new Padding(3, 0, 3, compact ? 2 : 8);
+        }
+        page.SizeChanged += (_, _) => FitSettings();
+        FitSettings();
 
+        bool updatingStartup = false;
         void RefreshStartup(bool save)
         {
+            if (updatingStartup) return;
+            updatingStartup = true;
             try
             {
                 if (save) startup.SetEnabled(check.Checked);
@@ -115,9 +151,14 @@ internal sealed class MainWindow : Form
                 else check.Enabled = false;
                 message.Text = $"Could not {(save ? "save" : "read")} the startup setting. {error.Message}";
             }
+            finally
+            {
+                updatingStartup = false;
+            }
+            message.Visible = message.Text.Length > 0;
         }
         page.VisibleChanged += (_, _) => { if (page.Visible) RefreshStartup(false); };
-        check.Click += (_, _) => RefreshStartup(true);
+        check.CheckedChanged += (_, _) => RefreshStartup(true);
         return page;
     }
 

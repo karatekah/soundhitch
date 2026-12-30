@@ -14,8 +14,17 @@ internal sealed record AppSessions(string? Path, IEnumerable<AudioSession> Sessi
 internal sealed class SessionSnapshot(IReadOnlyList<AppSessions> apps,
     IReadOnlyDictionary<string, DesktopDisplay> displays, IReadOnlyList<AudioEndpoint> outputs)
 {
-    internal static readonly SessionSnapshot Empty = new([], new Dictionary<string, DesktopDisplay>(), []);
+    // With idle playback we skip querying device names but still know if Windows has any outputs.
+    internal static readonly SessionSnapshot Empty = new([], new Dictionary<string, DesktopDisplay>(), [])
+        { HasOutputs = true };
+    internal static readonly SessionSnapshot NoOutputs = new([], new Dictionary<string, DesktopDisplay>(), []);
     internal IReadOnlyList<AppSessions> Apps => apps;
+    private readonly string? defaultId = outputs.FirstOrDefault(output => output.IsDefault)?.Id;
+    private bool HasOutputs { get; init; } = outputs.Count != 0;
+    internal bool WaitingForDevices => !HasOutputs ||
+        (defaultId is null && Apps.Any(app => app.Target is { EndpointId: null }));
+
+    internal bool CanApply(DesktopRouter.OutputTarget target) => target.EndpointId is not null || defaultId is not null;
 
     internal static SessionSnapshot Analyze(IReadOnlyList<AudioSession> sessions, IReadOnlyList<DesktopWindow> windows,
         IReadOnlyList<DesktopDisplay> screens, IReadOnlyList<AudioEndpoint> outputs, Func<int, string?> getPath,
@@ -61,7 +70,6 @@ internal sealed class SessionSnapshot(IReadOnlyList<AppSessions> apps,
     internal IEnumerable<OverviewRow> OverviewRows()
     {
         var labels = AudioEndpoint.Labels(outputs);
-        string? defaultId = outputs.FirstOrDefault(output => output.IsDefault)?.Id;
         foreach (var app in Apps)
         {
             var first = app.Sessions.First();
@@ -90,7 +98,6 @@ internal sealed class SessionSnapshot(IReadOnlyList<AppSessions> apps,
     internal IEnumerable<SessionRow> Rows()
     {
         var labels = AudioEndpoint.Labels(outputs);
-        string? defaultId = outputs.FirstOrDefault(output => output.IsDefault)?.Id;
         foreach (var app in Apps)
         {
             string display = DisplayNumbers(app);

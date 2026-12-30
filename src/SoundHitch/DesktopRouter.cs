@@ -57,10 +57,13 @@ internal sealed class DesktopRouter : IDisposable
             }
         }
 
-        var sessions = CoreAudio.ListActiveSessions();
-        return sessions.Count == 0 ? SessionSnapshot.Empty :
-            SessionSnapshot.Analyze(sessions, DesktopWindows.List(), DisplayCatalog.GetDisplays(), CoreAudio.ListOutputs(),
-                GetPath, assignments, exceptions, references);
+        var sessions = CoreAudio.ListActiveSessions(out bool hasOutputs);
+        if (sessions.Count == 0)
+        {
+            return hasOutputs ? SessionSnapshot.Empty : SessionSnapshot.NoOutputs;
+        }
+        return SessionSnapshot.Analyze(sessions, DesktopWindows.List(), DisplayCatalog.GetDisplays(), CoreAudio.ListOutputs(),
+            GetPath, assignments, exceptions, references);
     }
 
     internal (bool Complete, bool SharedAcrossDisplays) Update(SessionSnapshot snapshot)
@@ -71,7 +74,7 @@ internal sealed class DesktopRouter : IDisposable
         foreach (var app in snapshot.Apps)
         {
             sharedAcrossDisplays |= app.Conflict;
-            if (app.Path is not { } path || app.Target is not { } target)
+            if (app.Path is not { } path || app.Target is not { } target || !snapshot.CanApply(target))
             {
                 continue;
             }

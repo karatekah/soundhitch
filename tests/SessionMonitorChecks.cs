@@ -9,6 +9,7 @@ internal static class SessionMonitorChecks
             new("laptop", @"\\.\DISPLAY1", true, new(0, 0, 1920, 1080)),
             new("monitor", @"\\.\DISPLAY2", false, new(1920, 0, 1920, 1080))
         ];
+        CheckDeviceStartup(displays[0]);
         AudioEndpoint[] outputs = [new("speakers", "Speakers", true), new("hdmi", "Monitor audio", false)];
         var assignments = new Dictionary<string, string?> { ["laptop"] = "speakers", ["monitor"] = "hdmi" };
         var exceptions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -144,5 +145,41 @@ internal static class SessionMonitorChecks
         {
             throw new InvalidOperationException("Identical device names must not hide a difference in endpoint IDs.");
         }
+    }
+
+    private static void CheckDeviceStartup(DesktopDisplay screen)
+    {
+        if (!SessionSnapshot.NoOutputs.WaitingForDevices || SessionSnapshot.Empty.WaitingForDevices)
+            throw new InvalidOperationException("Idle playback and unavailable audio hardware are different states.");
+
+        var assignments = new Dictionary<string, string?> { [screen.Key] = "hdmi" };
+        var exceptions = new Dictionary<string, string?> { ["player.exe"] = "headphones" };
+        var speakers = new AudioEndpoint("speakers", "Speakers", true);
+        var hdmi = new AudioEndpoint("hdmi", "HDMI", false);
+        SessionSnapshot Sample(params AudioEndpoint[] devices) => SessionSnapshot.Analyze(
+            [new(1, "speakers", 0), new(2, "speakers", 0)],
+            [new(new(100, 1, 1), screen.DeviceName, "Browser")], [screen], devices,
+            pid => pid == 1 ? "browser.exe" : "player.exe", assignments, exceptions,
+            new Dictionary<string, WindowIdentity>());
+
+        var starting = Sample(hdmi);
+        if (!starting.WaitingForDevices || starting.Apps[0].Target is not { } display ||
+            !starting.CanApply(display) || starting.Apps[1].Target is not { } fixedOutput ||
+            starting.CanApply(fixedOutput))
+            throw new InvalidOperationException("Route to available outputs while waiting for a usable default.");
+
+        var fallback = Sample(speakers);
+        if (fallback.WaitingForDevices || fallback.Rows().Any(row => row.Status != "Using default") ||
+            fallback.Apps.Any(app => app.Target is not { } target || !fallback.CanApply(target)))
+            throw new InvalidOperationException("Both missing devices should fall back once Windows has a default.");
+
+        var connected = Sample(hdmi, new("headphones", "Headphones", false));
+        if (connected.WaitingForDevices || connected.Apps[0].Target?.EndpointId != "hdmi" ||
+            connected.Apps[1].Target?.EndpointId != "headphones")
+            throw new InvalidOperationException("Reconnect must recover display and fixed routes without a default.");
+
+        exceptions["player.exe"] = null;
+        if (!Sample(hdmi).WaitingForDevices || Sample(speakers).WaitingForDevices)
+            throw new InvalidOperationException("An explicit default also waits for a usable device.");
     }
 }
