@@ -1,5 +1,7 @@
 using SoundHitch;
 
+StartupChecks.Run();
+
 Verify("no eligible windows", [], null);
 Verify("one window", ["Display 1"], "Display 1");
 Verify("windows on the same display", ["Display 2", "display 2"], "Display 2");

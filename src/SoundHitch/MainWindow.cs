@@ -7,7 +7,8 @@ internal sealed class MainWindow : Form
     private readonly Font headingFont;
     private readonly OverviewPage overview;
 
-    internal MainWindow(DisplayOutputsPage displays, Action toggleRouting, Action openFollowWindow, Action openFixedOutputs)
+    internal MainWindow(DisplayOutputsPage displays, Action toggleRouting, Action openFollowWindow, Action openFixedOutputs,
+        WindowsStartup? startup = null)
     {
         this.displays = displays;
         Text = "SoundHitch";
@@ -34,7 +35,8 @@ internal sealed class MainWindow : Form
         fixedOutput.Click += (_, _) => openFixedOutputs();
 
         Sessions = new SessionsPage(headingFont);
-        tabs.TabPages.AddRange([overview, displays, apps, Sessions]);
+        var settings = CreateSettings(startup ?? new WindowsStartup(Application.ExecutablePath));
+        tabs.TabPages.AddRange([overview, displays, apps, Sessions, settings]);
         tabs.Selected += (_, args) =>
         {
             MonitoringChanged?.Invoke();
@@ -77,6 +79,47 @@ internal sealed class MainWindow : Form
 
     internal void UpdateRoutingStatus(bool active, bool hasRules, string? notice, bool sharedAudio) =>
         overview.UpdateRoutingStatus(active, hasRules, notice, sharedAudio);
+
+    private TabPage CreateSettings(WindowsStartup startup)
+    {
+        TabPage page = new("Settings") { AutoScroll = true, UseVisualStyleBackColor = true };
+        var layout = CreateLayout(page);
+        AddText(layout, "Windows startup", 16, headingFont);
+        var check = new CheckBox
+        {
+            Text = "&Start SoundHitch with Windows",
+            AutoSize = true,
+            Margin = new Padding(3, 0, 3, 8)
+        };
+        layout.Controls.Add(check);
+        AddText(layout, "When you sign in, SoundHitch opens in the notification area with routing paused.", 12);
+        var message = AddText(layout, "", 8);
+        message.UseMnemonic = false;
+
+        void RefreshStartup(bool save)
+        {
+            try
+            {
+                if (save) startup.SetEnabled(check.Checked);
+                var state = startup.Read();
+                check.Enabled = true;
+                check.Checked = state != WindowsStartup.Registration.Off;
+                message.Text = state == WindowsStartup.Registration.OtherCopy
+                    ? "Windows is set to start another copy. Clear the checkbox and select it again to use this copy."
+                    : "";
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or System.Security.SecurityException or InvalidOperationException)
+            {
+                if (save) check.Checked = !check.Checked;
+                else check.Enabled = false;
+                message.Text = $"Could not {(save ? "save" : "read")} the startup setting. {error.Message}";
+            }
+        }
+        page.VisibleChanged += (_, _) => { if (page.Visible) RefreshStartup(false); };
+        check.Click += (_, _) => RefreshStartup(true);
+        return page;
+    }
 
     private static TableLayoutPanel CreateLayout(TabPage page)
     {

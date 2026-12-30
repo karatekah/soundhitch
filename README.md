@@ -8,7 +8,13 @@ The desktop app runs in the Windows notification area. Click the SoundHitch icon
 
 Download **SoundHitch-win-x64.exe** from [GitHub Releases](https://github.com/karatekah/soundhitch/releases/latest) and run it on Windows 11 x64. The portable build includes the .NET runtime. Click the SoundHitch icon in the notification area to open the control window.
 
-### Quick routing in v1.0.3
+### Start with Windows
+
+In **Settings**, select **Start SoundHitch with Windows** to launch it in the notification area when you sign in. This is off by default and applies only to your Windows account. Clear the checkbox to disable it. Changes are saved immediately.
+
+Routing starts paused. Click the tray icon and choose **Start routing** when ready. If you move or rename the portable executable, clear the checkbox and select it again from the new location. If Windows has disabled SoundHitch under **Startup apps**, re-enable it there too.
+
+### Quick routing
 
 In **Overview**, select **Route…** on an app or press **Enter** on its row. The check mark shows the current rule. Changes affect all audio sessions from that executable. While paused, changes take effect when you start routing.
 

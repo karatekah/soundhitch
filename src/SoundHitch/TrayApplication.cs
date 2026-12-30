@@ -21,7 +21,7 @@ internal sealed class TrayApplication : ApplicationContext
 
     private enum RoutingProblem { None, Apps, Devices }
 
-    private TrayApplication()
+    private TrayApplication(bool startup)
     {
         assignments = LoadRules(OutputSettings.Load, "Could not read the saved display outputs. Open SoundHitch and select Displays to configure them.");
         exceptions = LoadRules(OutputSettings.LoadExceptions, "Could not read the saved fixed outputs. Open SoundHitch and select Apps to configure them.");
@@ -42,7 +42,7 @@ internal sealed class TrayApplication : ApplicationContext
         timer.Tick += (_, _) => SampleSessions();
         RefreshStatus();
         icon.Visible = true;
-        if (!HasRules)
+        if (!startup && !HasRules)
         {
             Application.Idle += OpenFirstTimeWindow;
         }
@@ -64,18 +64,19 @@ internal sealed class TrayApplication : ApplicationContext
         }
     }
 
-    internal static int Run()
+    internal static int Run(bool startup)
     {
         // Share the lock with installations made before the rename.
         using var singleInstance = new Mutex(true, @"Local\DinamicScreenSound.Tray", out bool first);
         if (!first)
         {
+            if (startup) return 0;
             MessageBox.Show("Another instance is running in the notification area. Exit it before opening SoundHitch.", AppName,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         }
 
-        using var application = new TrayApplication();
+        using var application = new TrayApplication(startup);
         Application.Run(application);
         return 0;
     }

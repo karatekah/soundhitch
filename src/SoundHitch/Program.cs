@@ -11,14 +11,15 @@ internal static class Program
     private static int Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        bool openTray = args is ["tray"];
+        bool startup = args is [WindowsStartup.Argument];
+        bool openTray = startup || args is ["tray"];
 #if DESKTOP_BUILD
         openTray |= args.Length == 0;
 #endif
         if (openTray)
         {
             Application.EnableVisualStyles();
-            return TrayApplication.Run();
+            return TrayApplication.Run(startup);
         }
 
         Console.OutputEncoding = Encoding.UTF8;
