@@ -8,7 +8,7 @@ internal sealed class TrayApplication : ApplicationContext
     private const string AppName = "SoundHitch";
     private static readonly Dictionary<string, string?> EmptyRules = new();
     private readonly DesktopRouter router = new();
-    private readonly System.Windows.Forms.Timer timer = new();
+    private readonly RoutingSampler sampler;
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem openItem = new("&Open SoundHitch");
     private readonly ToolStripMenuItem toggleItem = new();
@@ -60,7 +60,7 @@ internal sealed class TrayApplication : ApplicationContext
                 OpenWindow();
             }
         };
-        timer.Tick += (_, _) => SampleSessions();
+        sampler = new RoutingSampler(SampleSessions);
         shortcuts = new ShortcutManager(OutputSettings.SettingsDirectory, RunShortcut);
         RefreshShortcuts();
         RefreshStatus();
@@ -195,7 +195,11 @@ internal sealed class TrayApplication : ApplicationContext
                 RefreshStatus();
             };
             window.Routes.RouteRequested += ShowRouteMenu;
-            window.MonitoringChanged += ScheduleSamples;
+            window.MonitoringChanged += () =>
+            {
+                ScheduleSamples();
+                sampler.Refresh();
+            };
             window.VisibleChanged += (_, _) => ScheduleSamples();
             window.Resize += (_, _) => ScheduleSamples();
             window.FormClosed += (_, _) =>
@@ -401,6 +405,7 @@ internal sealed class TrayApplication : ApplicationContext
         router.ResetSamples();
         routingNotice = default;
         RefreshStatus();
+        sampler.Refresh();
     }
 
     private void ToggleRouting()
@@ -427,21 +432,21 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void ScheduleSamples()
     {
-        timer.Interval = routing.Active ? 160 : 500;
-        timer.Enabled = !exiting && (routing.Active || Monitoring);
+        if (!exiting && !disposed) sampler.Configure(routing.Active, Monitoring);
     }
 
-    private void SampleSessions()
+    private bool SampleSessions()
     {
         if (exiting || (!routing.Active && !Monitoring))
         {
-            return;
+            return false;
         }
 
         SessionSnapshot? snapshot = null;
         try
         {
-            snapshot = router.ReadSessions(profiles?.Active.Assignments ?? EmptyRules, profiles?.Active.Exceptions ?? EmptyRules);
+            snapshot = router.ReadSessions(profiles?.Active.Assignments ?? EmptyRules,
+                profiles?.Active.Exceptions ?? EmptyRules, includeDeviceNames: Monitoring);
             if (routing.Active)
             {
                 var (complete, sharedAcrossDisplays) = router.Update(snapshot);
@@ -452,6 +457,7 @@ internal sealed class TrayApplication : ApplicationContext
         }
         catch (COMException)
         {
+            router.ResetSamples();
             if (routing.Active)
             {
                 SetRoutingNotice(RoutingProblem.Devices, false);
@@ -462,6 +468,7 @@ internal sealed class TrayApplication : ApplicationContext
         {
             window!.ShowSnapshot(snapshot, routing.Active);
         }
+        return routing.Active && router.NeedsConfirmation;
     }
 
     private void SetRoutingNotice(RoutingProblem problem, bool sharedAudio)
@@ -514,7 +521,7 @@ internal sealed class TrayApplication : ApplicationContext
     protected override void ExitThreadCore()
     {
         exiting = true;
-        timer.Stop();
+        sampler.Configure(false, false);
         openDialog?.Close();
         window?.Close();
         if (router.Restore() > 0)
@@ -533,7 +540,7 @@ internal sealed class TrayApplication : ApplicationContext
             shortcuts.Dispose();
             Application.Idle -= OpenFirstTimeWindow;
             window?.Dispose();
-            timer.Dispose();
+            sampler.Dispose();
             icon.Dispose();
             menu.Dispose();
             router.Dispose();

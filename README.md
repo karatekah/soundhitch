@@ -113,7 +113,7 @@ Open **Sessions** and play audio in an app. Each row shows the executable, audio
 
 When connected outputs have the same name, **Sessions** and the device selectors use the same numbered labels, such as **HDMI #1** and **HDMI #2**. These numbers distinguish audio devices. The **Display** column uses the screen numbers shown by **Identify displays**.
 
-Both live views use the same sample as the router. While routing is paused, SoundHitch reads sessions every half second only when **Overview** or **Sessions** is visible. Minimizing the window, closing it to the tray or selecting another tab stops these read-only checks. You can inspect sessions before setting up any rules.
+Both live views share the router’s session data. While routing is paused, you can still inspect sessions in **Overview** and **Sessions**. Switching to another tab, minimizing the window or closing it to the tray stops these checks and releases the audio and window subscriptions.
 
 | Status | Meaning |
 | --- | --- |
@@ -124,6 +124,12 @@ Both live views use the same sample as the router. While routing is paused, Soun
 | No assignment / No window / Waiting for window | The app has no applicable rule, no visible window or no stable display yet. |
 
 An unavailable saved device is labeled **Unavailable device**. If Windows cannot identify a process, the session still shows its process ID and observed output. A dash means there is no single display or configured output to report.
+
+### Background activity
+
+SoundHitch reacts to Windows notifications when playback starts or stops, audio devices change, or a window moves between screens. It groups bursts of events and checks a new display twice before routing audio. Editing a rule, switching profiles or resuming routing also requests a fresh reading.
+
+To recover from missed notifications, SoundHitch checks every 2.5 seconds in the background and every second with a live view open. If it cannot subscribe to notifications, it checks every 250 ms until notifications are available. These intervals apply to the tray app. The console diagnostics use their own sampling intervals.
 
 ## Follow a specific window
 
@@ -189,6 +195,28 @@ In the initial Windows 11 test, Brave kept playing while its audio switched from
 Use English for code, documentation, and commit messages. Use the `type(scope): summary` format for commits.
 
 Run the routing checks with `dotnet run --project tests`.
+
+### Measure routing performance
+
+Use a Windows desktop with an active audio output, the .NET 10 SDK and the two Git tags below. Run the tests in sequence with the same applications open. A second display enables the window movement test.
+
+```powershell
+foreach ($revision in 'v1.0.0', 'v1.0.7', 'current') {
+    .\scripts\Measure-Routing.ps1 -Revision $revision -Seconds 25
+}
+```
+
+The script builds each revision with private settings and replaces the output change with a timing marker. A separate process plays silence. After a warm-up, the script counts routing samples, CPU time for the tray process and managed allocations during steady playback. It then measures ten programmatic window moves and ten playback transitions. Movement timing ends when the router decides which display to use. It excludes Windows switching devices and the time until sound becomes audible. Finally, the script pauses routing, checks that scans stop and resumes it.
+
+One Windows 11 run with two displays and three audio outputs produced the following results. The first three measurements cover 25 seconds of steady playback. The last two are medians. Background activity, drivers and other audio sessions can affect the results.
+
+| Measurement | v1.0.0 | v1.0.7 | v1.0.8 |
+| --- | ---: | ---: | ---: |
+| Routing samples | 146 | 145 | 12 |
+| Process CPU time | 3,625 ms | 2,281 ms | 531 ms |
+| Managed allocation rate | 203,580 B/s | 206,097 B/s | 8,157 B/s |
+| Window move to routing decision | 291 ms | 290 ms | 162 ms |
+| Playback change to session detection | 113 ms | 121 ms | 61 ms |
 
 ## License
 

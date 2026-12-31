@@ -6,19 +6,24 @@ internal sealed record AudioSession(uint ProcessId, string EndpointId, float Pea
 
 internal static partial class CoreAudio
 {
-    internal static IReadOnlyList<AudioSession> ListActiveSessions() => ListActiveSessions(out _);
+    internal static IReadOnlyList<AudioSession> ListActiveSessions() => ScanSessions(null, false);
 
-    internal static IReadOnlyList<AudioSession> ListActiveSessions(out bool hasOutputs)
+    internal static IReadOnlyList<AudioSession> ReadRoutingSessions(List<AudioEndpoint> outputs, bool includeNames)
+        => ScanSessions(outputs, includeNames);
+
+    private static IReadOnlyList<AudioSession> ScanSessions(List<AudioEndpoint>? outputs, bool includeNames)
     {
-        hasOutputs = false;
         var sessions = new List<AudioSession>();
         var enumerator = (IDeviceEnumerator)new DeviceEnumerator();
         try
         {
+            // Routing needs the endpoint IDs from this same scan. Only a visible view needs names.
+            string? defaultId = outputs != null ? GetDefaultOutputId(enumerator) : null;
             foreach (IDevice device in EnumerateOutputs(enumerator))
             {
-                hasOutputs = true;
                 device.GetId(out string endpointId);
+                outputs?.Add(new AudioEndpoint(endpointId, includeNames ? GetFriendlyName(device) ?? endpointId : endpointId,
+                    endpointId == defaultId));
                 Guid managerId = typeof(ISessionManager).GUID;
                 const uint inProcessServer = 1;
                 device.Activate(in managerId, inProcessServer, IntPtr.Zero, out object instance);
@@ -28,7 +33,7 @@ internal static partial class CoreAudio
                     manager.GetSessionEnumerator(out ISessionEnumerator sessionEnumerator);
                     try
                     {
-                        ReadSessions(sessionEnumerator, endpointId, sessions);
+                        ReadSessions(sessionEnumerator, endpointId, sessions, readPeak: outputs is null);
                     }
                     finally
                     {
@@ -49,7 +54,8 @@ internal static partial class CoreAudio
         }
     }
 
-    private static void ReadSessions(ISessionEnumerator enumerator, string endpointId, List<AudioSession> sessions)
+    private static void ReadSessions(ISessionEnumerator enumerator, string endpointId, List<AudioSession> sessions,
+        bool readPeak)
     {
         enumerator.GetCount(out int count);
         for (int index = 0; index < count; index++)
@@ -65,8 +71,8 @@ internal static partial class CoreAudio
                     continue;
                 }
 
-                var meter = (IAudioMeter)instance;
-                meter.GetPeakValue(out float peak);
+                float peak = 0;
+                if (readPeak) ((IAudioMeter)instance).GetPeakValue(out peak);
                 sessions.Add(new AudioSession(processId, endpointId, peak));
             }
             finally
@@ -82,6 +88,8 @@ internal static partial class CoreAudio
         void GetAudioSessionControl(in Guid sessionId, uint flags, out IntPtr sessionControl);
         void GetSimpleAudioVolume(in Guid sessionId, uint flags, out IntPtr volume);
         void GetSessionEnumerator(out ISessionEnumerator enumerator);
+        void RegisterSessionNotification(nint notification);
+        void UnregisterSessionNotification(nint notification);
     }
 
     [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -1,3 +1,5 @@
+using Microsoft.Win32.SafeHandles;
+using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -12,7 +14,13 @@ internal sealed class DesktopRouter : IDisposable
     private AudioPolicy? policy;
     private bool profileChanged;
 
-    internal void ResetSamples() => previousDisplays.Clear();
+    internal bool NeedsConfirmation { get; private set; }
+
+    internal void ResetSamples()
+    {
+        previousDisplays.Clear();
+        NeedsConfirmation = false;
+    }
 
     internal void ChangeProfile()
     {
@@ -41,15 +49,14 @@ internal sealed class DesktopRouter : IDisposable
     }
 
     internal SessionSnapshot ReadSessions(IReadOnlyDictionary<string, string?> assignments,
-        IReadOnlyDictionary<string, string?> exceptions)
+        IReadOnlyDictionary<string, string?> exceptions, bool includeDeviceNames = true)
     {
         var paths = new Dictionary<int, string?>();
         string? GetPath(int pid)
         {
             if (!paths.TryGetValue(pid, out string? path))
             {
-                using Process? process = OpenProcess(pid);
-                path = process is null ? null : ReadPath(process);
+                path = ReadImagePath(pid);
                 paths.Add(pid, path);
             }
 
@@ -65,17 +72,42 @@ internal sealed class DesktopRouter : IDisposable
             }
         }
 
-        var sessions = CoreAudio.ListActiveSessions(out bool hasOutputs);
+        var outputs = new List<AudioEndpoint>();
+        var sessions = CoreAudio.ReadRoutingSessions(outputs, includeDeviceNames);
         if (sessions.Count == 0)
         {
-            return hasOutputs ? SessionSnapshot.Empty : SessionSnapshot.NoOutputs;
+            return outputs.Count != 0 ? SessionSnapshot.Empty : SessionSnapshot.NoOutputs;
         }
-        return SessionSnapshot.Analyze(sessions, DesktopWindows.List(), DisplayCatalog.GetDisplays(), CoreAudio.ListOutputs(),
+        return SessionSnapshot.Analyze(sessions, DesktopWindows.List(), DisplayCatalog.GetDisplays(), outputs,
             GetPath, assignments, exceptions, references);
     }
 
+    // During discovery we only need an executable name. Avoid enumerating modules
+    // for every window. Apply still verifies the process before changing a route.
+    internal static string? ReadImagePath(int pid)
+    {
+        const uint queryLimitedInformation = 0x1000;
+        using var process = OpenProcess(queryLimitedInformation, false, pid);
+        if (process.IsInvalid) return null;
+        char[] buffer = ArrayPool<char>.Shared.Rent(32768);
+        try
+        {
+            int length = buffer.Length;
+            return QueryFullProcessImageNameW(process, 0, buffer, ref length) ? new string(buffer, 0, length) : null;
+        }
+        finally { ArrayPool<char>.Shared.Return(buffer); }
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
+        [Out] char[] path, ref int length);
+
     internal (bool Complete, bool SharedAcrossDisplays) Update(SessionSnapshot snapshot)
     {
+        NeedsConfirmation = false;
         var samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool complete = true;
         if (profileChanged && snapshot != SessionSnapshot.NoOutputs)
@@ -101,6 +133,7 @@ internal sealed class DesktopRouter : IDisposable
                 samples[path] = key;
                 if (!previousDisplays.TryGetValue(path, out string? previous) || previous != key)
                 {
+                    NeedsConfirmation = true;
                     continue;
                 }
             }

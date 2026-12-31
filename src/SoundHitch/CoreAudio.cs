@@ -148,6 +148,9 @@ internal static partial class CoreAudio
 
         [PreserveSig]
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IDevice device);
+        void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice device);
+        void RegisterEndpointNotificationCallback(nint client);
+        void UnregisterEndpointNotificationCallback(nint client);
     }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

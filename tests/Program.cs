@@ -6,6 +6,7 @@ ProfileStoreChecks.Run();
 ProfilePageChecks.Run();
 GlobalHotkeyChecks.Run();
 ShortcutChecks.Run();
+SamplingChecks.Run();
 
 Verify("no eligible windows", [], null);
 Verify("one window", ["Display 1"], "Display 1");

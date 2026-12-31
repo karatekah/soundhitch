@@ -14,7 +14,7 @@ internal sealed record AppSessions(string? Path, IEnumerable<AudioSession> Sessi
 internal sealed class SessionSnapshot(IReadOnlyList<AppSessions> apps,
     IReadOnlyDictionary<string, DesktopDisplay> displays, IReadOnlyList<AudioEndpoint> outputs)
 {
-    // With idle playback we skip querying device names but still know if Windows has any outputs.
+    // Idle playback and a machine with no audio outputs require different routing statuses.
     internal static readonly SessionSnapshot Empty = new([], new Dictionary<string, DesktopDisplay>(), [])
         { HasOutputs = true };
     internal static readonly SessionSnapshot NoOutputs = new([], new Dictionary<string, DesktopDisplay>(), []);
