@@ -10,6 +10,7 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly DesktopRouter router = new();
     private readonly System.Windows.Forms.Timer timer = new();
     private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem openItem = new("&Open SoundHitch");
     private readonly ToolStripMenuItem toggleItem = new();
     private readonly ToolStripMenuItem profileMenu = new("&Profiles");
     private readonly NotifyIcon icon;
@@ -19,6 +20,7 @@ internal sealed class TrayApplication : ApplicationContext
     private Form? openDialog;
     private (RoutingProblem Problem, bool SharedAudio) routingNotice;
     private readonly RoutingState routing;
+    private readonly ShortcutManager shortcuts;
     private readonly string? ruleWarning;
     private bool exiting;
     private bool disposed;
@@ -37,14 +39,15 @@ internal sealed class TrayApplication : ApplicationContext
         }
         routing = new RoutingState(OutputSettings.SettingsDirectory, HasRules, ruleWarning is null);
 
-        menu.Items.Add("&Open SoundHitch", null, (_, _) => OpenWindow());
+        openItem.Click += (_, _) => OpenWindow();
+        menu.Items.Add(openItem);
         menu.Items.Add(toggleItem);
         menu.Items.Add(profileMenu);
         menu.Opening += (_, _) =>
         {
             profileMenu.Enabled = profiles != null && openDialog is null && !changingProfile && window?.Enabled != false;
             if (profileMenu.Enabled) BuildProfileMenu();
-            toggleItem.Enabled = profiles != null;
+            toggleItem.Enabled = profileMenu.Enabled;
         };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("E&xit", null, (_, _) => ExitThread());
@@ -58,9 +61,11 @@ internal sealed class TrayApplication : ApplicationContext
             }
         };
         timer.Tick += (_, _) => SampleSessions();
+        shortcuts = new ShortcutManager(OutputSettings.SettingsDirectory, RunShortcut);
+        RefreshShortcuts();
         RefreshStatus();
         icon.Visible = true;
-        if ((ruleWarning ?? routing.Warning) is { } warning)
+        if ((ruleWarning ?? routing.Warning ?? shortcuts.Warning) is { } warning)
         {
             icon.ShowBalloonTip(5000, AppName, warning, ToolTipIcon.Warning);
         }
@@ -73,6 +78,54 @@ internal sealed class TrayApplication : ApplicationContext
     private bool HasRules => profiles != null &&
         (profiles.Active.Assignments.Count != 0 || profiles.Active.Exceptions.Count != 0);
     private bool Monitoring => window?.Monitoring == true;
+
+    private void RefreshShortcuts()
+    {
+        openItem.ShortcutKeyDisplayString = shortcuts.Display(ShortcutAction.OpenWindow);
+        toggleItem.ShortcutKeyDisplayString = shortcuts.Display(ShortcutAction.ToggleRouting);
+        window?.ShowShortcutSummary(shortcuts.Summary);
+    }
+
+    private void ConfigureShortcuts()
+    {
+        if (openDialog != null || changingProfile) return;
+        using var editor = new ShortcutForm(shortcuts);
+        openDialog = editor;
+        try
+        {
+            if (editor.ShowDialog(window) == DialogResult.OK) RefreshShortcuts();
+        }
+        finally
+        {
+            openDialog = null;
+        }
+    }
+
+    private void RunShortcut(ShortcutAction action)
+    {
+        if (exiting || disposed || changingProfile || openDialog != null || window?.Enabled == false) return;
+        if (menu.Visible) menu.Close();
+        if (action == ShortcutAction.OpenWindow)
+        {
+            OpenWindow();
+            return;
+        }
+        if (profiles is null) return;
+        if (action == ShortcutAction.ToggleRouting)
+        {
+            ToggleRouting();
+            return;
+        }
+        if (profiles.Profiles.Count == 1)
+        {
+            icon.ShowBalloonTip(3000, AppName, "Create another profile in Profiles to switch between them.", ToolTipIcon.Info);
+            return;
+        }
+        string name = profiles.AdjacentName(action == ShortcutAction.PreviousProfile);
+        ChangeProfile(ProfileAction.Switch, name);
+        if (profiles.Active.Name == name && (window == null || window.WindowState == FormWindowState.Minimized))
+            icon.ShowBalloonTip(2500, AppName, $"Profile: {name} · {(routing.Active ? "Routing active" : "Routing paused")}", ToolTipIcon.Info);
+    }
 
     private void BuildProfileMenu()
     {
@@ -128,6 +181,8 @@ internal sealed class TrayApplication : ApplicationContext
         {
             var displays = new DisplayOutputsPage(profiles?.Active.Assignments ?? new(), ApplyDisplayOutputs);
             window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
+            window.ShortcutsRequested += ConfigureShortcuts;
+            RefreshShortcuts();
             if (profiles != null)
             {
                 window.Profiles.Requested += ChangeProfile;
@@ -475,6 +530,7 @@ internal sealed class TrayApplication : ApplicationContext
         if (disposing && !disposed)
         {
             disposed = true;
+            shortcuts.Dispose();
             Application.Idle -= OpenFirstTimeWindow;
             window?.Dispose();
             timer.Dispose();

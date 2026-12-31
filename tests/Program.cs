@@ -4,6 +4,8 @@ StartupChecks.Run();
 RoutingStateChecks.Run();
 ProfileStoreChecks.Run();
 ProfilePageChecks.Run();
+GlobalHotkeyChecks.Run();
+ShortcutChecks.Run();
 
 Verify("no eligible windows", [], null);
 Verify("one window", ["Display 1"], "Display 1");

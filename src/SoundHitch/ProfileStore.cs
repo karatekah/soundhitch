@@ -88,6 +88,13 @@ internal sealed class ProfileStore
         if (profile != Active) Commit(Profiles, profile);
     }
 
+    internal string AdjacentName(bool previous)
+    {
+        int index = 0;
+        while (Profiles[index] != Active) index++;
+        return Profiles[(index + (previous ? -1 : 1) + Profiles.Count) % Profiles.Count].Name;
+    }
+
     internal void SaveAssignments(Dictionary<string, string?> assignments) =>
         Replace(Active, Active with { Assignments = new(assignments, Names) });
 

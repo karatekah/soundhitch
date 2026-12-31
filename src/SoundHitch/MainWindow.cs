@@ -11,6 +11,11 @@ internal sealed class MainWindow : Form
         Text = "&Remember routing state", AutoSize = true, Margin = new Padding(3, 0, 3, 8)
     };
     private readonly Label nextLaunch;
+    private readonly Label shortcutSummary = new()
+    {
+        Text = "Off", AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left,
+        Margin = new Padding(10, 3, 3, 3), LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite
+    };
     private bool updatingRemember;
 
     internal MainWindow(DisplayOutputsPage displays, Action toggleRouting, Action openFollowWindow, Action openFixedOutputs,
@@ -81,6 +86,8 @@ internal sealed class MainWindow : Form
     internal OverviewGrid Routes => overview.Routes;
     internal event Action? MonitoringChanged;
     internal event Action<bool>? RememberRoutingChanged;
+    internal event Action? ShortcutsRequested;
+    internal void ShowShortcutSummary(string text) => shortcutSummary.Text = text;
     internal bool Monitoring => Visible && WindowState != FormWindowState.Minimized &&
         (tabs.SelectedTab == overview || tabs.SelectedTab == Sessions);
 
@@ -126,7 +133,7 @@ internal sealed class MainWindow : Form
             Margin = new Padding(3, 0, 3, 8)
         };
         layout.Controls.Add(check);
-        AddText(layout, "Open in the notification area at sign-in.", 0);
+        var startupHint = AddText(layout, "Open in the notification area at sign-in.", 0);
         var message = AddText(layout, "", 0);
         message.UseMnemonic = false;
         var routingTitle = AddText(layout, "Audio routing", 12, headingFont);
@@ -136,13 +143,26 @@ internal sealed class MainWindow : Form
             if (!updatingRemember) RememberRoutingChanged?.Invoke(remember.Checked);
         };
         routingSummary = AddText(layout, "", 0);
+        var shortcutTitle = AddText(layout, "Global shortcuts", 12, headingFont);
+        var shortcutRow = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top, Margin = Padding.Empty };
+        shortcutRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        shortcutRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var configure = new Button { Text = "&Configure shortcuts…", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        configure.Click += (_, _) => ShortcutsRequested?.Invoke();
+        shortcutRow.Controls.Add(configure);
+        shortcutRow.Controls.Add(shortcutSummary);
+        layout.Controls.Add(shortcutRow);
         void FitSettings()
         {
             bool compact = page.ClientSize.Height < page.LogicalToDeviceUnits(320);
+            bool tight = page.ClientSize.Height < page.LogicalToDeviceUnits(260);
+            startupTitle.Visible = routingTitle.Visible = !tight;
+            startupHint.Visible = !tight;
             layout.Padding = new Padding(compact ? 8 : 20);
             startupTitle.Margin = new Padding(3, 0, 3, compact ? 4 : 12);
-            routingTitle.Margin = new Padding(3, compact ? 10 : 24, 3, compact ? 4 : 12);
-            check.Margin = remember.Margin = new Padding(3, 0, 3, compact ? 2 : 8);
+            shortcutTitle.Margin = routingTitle.Margin = new Padding(3, compact ? 10 : 24, 3, compact ? 4 : 12);
+            check.Margin = new Padding(3, 0, 3, tight ? 8 : compact ? 2 : 8);
+            remember.Margin = new Padding(3, 0, 3, compact ? 2 : 8);
         }
         page.SizeChanged += (_, _) => FitSettings();
         FitSettings();

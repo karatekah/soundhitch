@@ -22,6 +22,25 @@ Clear the checkbox to always start paused. Changing this option leaves the curre
 
 If Windows is still detecting audio devices, SoundHitch waits for a usable output and retries automatically. A missing device uses the Windows default when available. SoundHitch keeps the saved assignment and switches back when the device returns.
 
+### Global keyboard shortcuts
+
+Open **Settings → Configure shortcuts**, select **Enable global shortcuts**, then choose **Save**. Shortcuts are off by default. They work while SoundHitch is running, even when another app has focus or the main window is closed to the tray.
+
+| Action | Suggested shortcut |
+| --- | --- |
+| Open or restore SoundHitch | Ctrl + Alt + S |
+| Start or pause routing | Ctrl + Alt + R |
+| Next profile | Ctrl + Alt + Right Arrow |
+| Previous profile | Ctrl + Alt + Left Arrow |
+
+Profiles cycle in the order shown in **Profiles**, wrapping at either end. Create a second profile to use these actions. Profile changes follow the same rules as the tray menu, including the prompt for unsaved display edits. Shortcuts are suspended while a SoundHitch dialog is open.
+
+Choose two or three modifiers from Ctrl, Alt and Shift, then a letter, number, arrow or F1 through F11. Choose **Off** for an individual action. **Reset keys** restores the suggested combinations. Clearing **Enable global shortcuts** releases all combinations on save and keeps your choices.
+
+SoundHitch checks for duplicates and shortcuts Windows cannot register. If saving fails, the previous shortcuts stay in effect. At startup, available shortcuts still work if another app has claimed one. Open **Settings** to see which combination failed, change it or save again to retry. Windows may allow global shortcuts that override local app commands or AltGr characters, so choose combinations you do not use for typing.
+
+The shortcuts apply to all profiles and are saved in `%LOCALAPPDATA%\SoundHitch\shortcuts.json`. **Exit** releases them.
+
 ### Routing profiles
 
 Open **Profiles** to keep separate routing rules for different activities. The title bar identifies the active profile. The list shows how many displays and apps have saved outputs in each profile.
@@ -72,7 +91,7 @@ Open the SoundHitch window by clicking its notification area icon or choosing **
 - **Apps** lets you choose a window to follow or give an application a fixed output.
 - **Sessions** compares each active audio session's configured output with the device Windows reports, even while routing is paused.
 - **Profiles** lets you create and switch between sets of display and app rules.
-- **Settings** controls launch at sign-in and whether SoundHitch remembers the routing state.
+- **Settings** controls launch at sign-in, whether SoundHitch remembers the routing state, and global keyboard shortcuts.
 
 In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
 
