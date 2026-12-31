@@ -22,6 +22,19 @@ Clear the checkbox to always start paused. Changing this option leaves the curre
 
 If Windows is still detecting audio devices, SoundHitch waits for a usable output and retries automatically. A missing device uses the Windows default when available. SoundHitch keeps the saved assignment and switches back when the device returns.
 
+### Routing profiles
+
+Open **Profiles** to keep separate routing rules for different activities. The title bar identifies the active profile. The list shows how many displays and apps have saved outputs in each profile.
+
+- Select **New** to start with empty rules or **Duplicate** to copy the selected profile. Pick a suggested name such as Work, Gaming or Multimedia, or type your own. The new profile becomes active.
+- Select a row and choose **Use profile**, double-click the row, or right-click the tray icon and choose **Profiles**. The check mark identifies the current profile. SoundHitch remembers the selection after you exit.
+- Edit the active profile in **Displays**, **Apps** or **Overview**. For example, duplicate your usual setup as **Work** and give your meeting app a fixed headset output. Changes to Work leave the original profile intact.
+- **Rename** keeps the rules. **Delete** asks for confirmation and keeps at least one profile. Deleting the active profile selects the first remaining profile.
+
+While routing is paused, switching profiles leaves audio alone until you start routing. Selecting an empty profile pauses routing. A followed window is temporary and clears on a profile switch. **Start SoundHitch with Windows** and **Remember routing state** apply to all profiles.
+
+On upgrade, **Default** uses your existing display assignments and fixed app outputs. The first profile or rule change saves the profiles and active selection together in `%LOCALAPPDATA%\SoundHitch\profiles.json`. The previous `outputs.json` and `exceptions.json` files stay intact. If SoundHitch cannot load the profiles, it starts paused and protects the file from edits. Check the file or restore a backup and restart SoundHitch.
+
 ### Quick routing
 
 In **Overview**, select **Route…** on an app or press **Enter** on its row. The check mark shows the current rule. Changes affect all audio sessions from that executable. While paused, changes take effect when you start routing.
@@ -52,12 +65,13 @@ From a Windows 11 desktop session, run a development build from the checkout:
 dotnet run --project src/SoundHitch -- tray
 ```
 
-Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has five tabs:
+Open the SoundHitch window by clicking its notification area icon or choosing **Open SoundHitch** from its menu. If Windows hides the icon, open the notification area overflow. The window has six tabs:
 
 - **Overview** shows live audio routes by app. Select **Start routing** or **Pause routing** to control it.
-- **Displays** lets you choose an output for each display. Select **Save display outputs** to apply the changes. Your assignments are saved in `%LOCALAPPDATA%\SoundHitch\outputs.json`.
+- **Displays** lets you choose an output for each display. Select **Save display outputs** to save the changes to the active profile.
 - **Apps** lets you choose a window to follow or give an application a fixed output.
 - **Sessions** compares each active audio session's configured output with the device Windows reports, even while routing is paused.
+- **Profiles** lets you create and switch between sets of display and app rules.
 - **Settings** controls launch at sign-in and whether SoundHitch remembers the routing state.
 
 In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
@@ -102,7 +116,7 @@ The choice expires when the window closes or SoundHitch exits. To clear it soone
 
 In **Apps**, select **Set a fixed output**. Pick an application from the list or use **Browse** to select its `.exe`. Choose a fixed audio output and select **Save**. While routing is active, the fixed output takes priority over display routing, including for apps playing in the background. If the fixed device disconnects, the app uses the Windows default output and returns to the fixed device when it reconnects.
 
-A fixed output applies to the whole application. For example, a rule for `brave.exe` applies to its calls, tabs, and windows. Choose **No fixed output** to let the app use window and display routing again. Rules are saved in `%LOCALAPPDATA%\SoundHitch\exceptions.json`.
+A fixed output applies to the whole application. For example, a rule for `brave.exe` applies to its calls, tabs, and windows. Choose **No fixed output** to let the app use window and display routing again. Rules are saved in the active profile.
 
 Use **Ctrl+Tab** to switch tabs and **Tab** to reach the controls. Use the **Arrow** keys to change a selection and **Alt+S** to save. In the app dialogs, press **Esc** to cancel. Use the Windows notification area to reach the tray menu with a keyboard or screen reader.
 

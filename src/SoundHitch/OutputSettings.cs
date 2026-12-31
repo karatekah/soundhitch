@@ -7,19 +7,13 @@ internal static class OutputSettings
     internal static readonly string SettingsDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundHitch");
 
-    internal static Dictionary<string, string?> Load() => Read("outputs.json");
-
-    internal static Dictionary<string, string?> LoadExceptions() => Read("exceptions.json");
-
-    internal static void Save(Dictionary<string, string?> outputs) => Write("outputs.json", outputs);
-
-    internal static void SaveExceptions(Dictionary<string, string?> exceptions) => Write("exceptions.json", exceptions);
+    internal static ProfileStore LoadProfiles() => ProfileStore.Load(SettingsDirectory,
+        () => new RoutingProfile("Default", Read("outputs.json"), Read("exceptions.json")));
 
     private static Dictionary<string, string?> Read(string filename)
     {
         string path = Path.Combine(SettingsDirectory, filename);
         string json;
-        bool import = false;
         try
         {
             json = File.ReadAllText(path);
@@ -33,20 +27,11 @@ internal static class OutputSettings
                 return new(StringComparer.OrdinalIgnoreCase);
             }
             json = File.ReadAllText(legacy);
-            import = true;
         }
 
         var saved = JsonSerializer.Deserialize<Dictionary<string, string?>>(json) ?? throw new JsonException();
-        var rules = new Dictionary<string, string?>(saved, StringComparer.OrdinalIgnoreCase);
-        if (import)
-        {
-            Write(filename, rules);
-        }
-        return rules;
+        return new Dictionary<string, string?>(saved, StringComparer.OrdinalIgnoreCase);
     }
-
-    private static void Write(string filename, Dictionary<string, string?> outputs) =>
-        WriteJson(Path.Combine(SettingsDirectory, filename), outputs);
 
     internal static void WriteJson<T>(string path, T value)
     {

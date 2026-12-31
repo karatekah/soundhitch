@@ -2,6 +2,8 @@ using SoundHitch;
 
 StartupChecks.Run();
 RoutingStateChecks.Run();
+ProfileStoreChecks.Run();
+ProfilePageChecks.Run();
 
 Verify("no eligible windows", [], null);
 Verify("one window", ["Display 1"], "Display 1");

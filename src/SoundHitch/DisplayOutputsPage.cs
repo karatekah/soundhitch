@@ -83,6 +83,43 @@ internal sealed class DisplayOutputsPage : TabPage
         layout.Controls.Add(feedback, 0, 3);
     }
 
+    internal bool ConfirmProfileChange(RoutingProfile current, bool deleting)
+    {
+        RememberChoices();
+        if (saved.Count == current.Assignments.Count && saved.All(pair =>
+            current.Assignments.TryGetValue(pair.Key, out var id) && id == pair.Value))
+            return true;
+
+        if (deleting)
+            return MessageBox.Show(FindForm(), $"Discard unsaved display changes and delete “{current.Name}”?",
+                "Unsaved display outputs", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+        var choice = MessageBox.Show(FindForm(),
+            $"Save your display changes to “{current.Name}” before switching profiles? Choose No to discard them.",
+            "Unsaved display outputs", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
+        return choice == DialogResult.No || (choice == DialogResult.Yes && Save());
+    }
+
+    internal void LoadProfile(RoutingProfile profile)
+    {
+        HideIdentifiers();
+        saved.Clear();
+        foreach (var pair in profile.Assignments) saved.Add(pair.Key, pair.Value);
+        ClearChoices();
+        save.Enabled = false;
+        feedback.Text = "";
+        if (Visible) RefreshDisplays();
+    }
+
+    private void ClearChoices()
+    {
+        foreach (Control control in fields.Controls.Cast<Control>().ToArray())
+            control.Dispose();
+        choices.Clear();
+        displayedOutputs = [];
+    }
+
     internal bool RefreshDisplays()
     {
         var displays = DisplayCatalog.GetDisplays();
@@ -105,11 +142,7 @@ internal sealed class DisplayOutputsPage : TabPage
         {
             RememberChoices();
             fields.SuspendLayout();
-            foreach (Control control in fields.Controls.Cast<Control>().ToArray())
-            {
-                control.Dispose();
-            }
-            choices.Clear();
+            ClearChoices();
             foreach (var display in displays)
             {
                 AddDisplay(display, outputs);
@@ -202,19 +235,20 @@ internal sealed class DisplayOutputsPage : TabPage
         }
     }
 
-    private void Save()
+    private bool Save()
     {
         RememberChoices();
         try
         {
-            OutputSettings.Save(saved);
             applyAssignments(new Dictionary<string, string?>(saved, saved.Comparer));
             feedback.Text = "Display outputs saved.";
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(FindForm(), $"Could not save the display outputs. {error.Message} Select Save display outputs to retry.", "SoundHitch",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
         }
     }
 

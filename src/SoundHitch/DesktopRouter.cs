@@ -10,8 +10,16 @@ internal sealed class DesktopRouter : IDisposable
     private readonly Dictionary<string, WindowIdentity> references = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> previousDisplays = new(StringComparer.OrdinalIgnoreCase);
     private AudioPolicy? policy;
+    private bool profileChanged;
 
     internal void ResetSamples() => previousDisplays.Clear();
+
+    internal void ChangeProfile()
+    {
+        references.Clear();
+        ResetSamples();
+        profileChanged = true;
+    }
 
     internal IReadOnlyDictionary<string, WindowIdentity> References => references;
 
@@ -70,6 +78,15 @@ internal sealed class DesktopRouter : IDisposable
     {
         var samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool complete = true;
+        if (profileChanged && snapshot != SessionSnapshot.NoOutputs)
+        {
+            // Leave managed apps in place. Apply their new targets directly, without a detour
+            // through the old Windows output. Release only apps omitted by the new rules.
+            var managed = snapshot.Apps.Where(app => app.Target != null && app.Path != null)
+                .Select(app => app.Path!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            complete = Restore(managed) == 0;
+            profileChanged = false;
+        }
         bool sharedAcrossDisplays = false;
         foreach (var app in snapshot.Apps)
         {
@@ -200,11 +217,13 @@ internal sealed class DesktopRouter : IDisposable
         }
     }
 
-    internal int Restore()
+    internal int Restore(IReadOnlySet<string>? managed = null)
     {
         int failures = 0;
         foreach ((string path, AppRoute route) in routes)
         {
+            if (managed?.Contains(path) == true) continue;
+            route.Applied = false;
             if (!route.Output.HasChanges)
             {
                 continue;
@@ -231,7 +250,8 @@ internal sealed class DesktopRouter : IDisposable
             }
         }
 
-        routes.Clear();
+        // Retain the original preferences and manual overrides across profile switches.
+        if (managed is null) routes.Clear();
         return failures;
     }
 

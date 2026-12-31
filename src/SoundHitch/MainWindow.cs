@@ -42,7 +42,8 @@ internal sealed class MainWindow : Form
 
         Sessions = new SessionsPage(headingFont);
         var settings = CreateSettings(startup ?? new WindowsStartup(Application.ExecutablePath), out nextLaunch);
-        tabs.TabPages.AddRange([overview, displays, apps, Sessions, settings]);
+        Profiles = new ProfilesPage(headingFont);
+        tabs.TabPages.AddRange([overview, displays, apps, Sessions, Profiles, settings]);
         tabs.Selected += (_, args) =>
         {
             MonitoringChanged?.Invoke();
@@ -60,6 +61,23 @@ internal sealed class MainWindow : Form
     }
 
     internal SessionsPage Sessions { get; }
+    internal ProfilesPage Profiles { get; }
+    internal void ShowProfiles() => tabs.SelectedTab = Profiles;
+    internal bool ConfirmProfileChange(RoutingProfile current, bool deleting) => displays.ConfirmProfileChange(current, deleting);
+
+    internal void DisableProfileEditing()
+    {
+        displays.Enabled = Profiles.Enabled = false;
+        tabs.TabPages[2].Enabled = false;
+        overview.Routes.Enabled = false;
+    }
+
+    internal void UpdateProfiles(ProfileStore store, bool reloadDisplays = false, string? select = null)
+    {
+        Text = $"SoundHitch · {store.Active.Name}";
+        Profiles.ShowProfiles(store, select);
+        if (reloadDisplays) displays.LoadProfile(store.Active);
+    }
     internal OverviewGrid Routes => overview.Routes;
     internal event Action? MonitoringChanged;
     internal event Action<bool>? RememberRoutingChanged;

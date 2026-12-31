@@ -6,18 +6,20 @@ namespace SoundHitch;
 internal sealed class TrayApplication : ApplicationContext
 {
     private const string AppName = "SoundHitch";
+    private static readonly Dictionary<string, string?> EmptyRules = new();
     private readonly DesktopRouter router = new();
     private readonly System.Windows.Forms.Timer timer = new();
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem toggleItem = new();
+    private readonly ToolStripMenuItem profileMenu = new("&Profiles");
     private readonly NotifyIcon icon;
-    private Dictionary<string, string?> assignments;
-    private Dictionary<string, string?> exceptions;
+    private readonly ProfileStore? profiles;
+    private bool changingProfile;
     private MainWindow? window;
     private Form? openDialog;
     private (RoutingProblem Problem, bool SharedAudio) routingNotice;
     private readonly RoutingState routing;
-    private string? ruleWarning;
+    private readonly string? ruleWarning;
     private bool exiting;
     private bool disposed;
 
@@ -25,12 +27,25 @@ internal sealed class TrayApplication : ApplicationContext
 
     private TrayApplication(bool startup)
     {
-        assignments = LoadRules(OutputSettings.Load, "Could not read the saved display outputs. Open SoundHitch and select Displays to configure them.");
-        exceptions = LoadRules(OutputSettings.LoadExceptions, "Could not read the saved fixed outputs. Open SoundHitch and select Apps to configure them.");
+        try
+        {
+            profiles = OutputSettings.LoadProfiles();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            ruleWarning = "Could not read profiles. Check the settings files in %LOCALAPPDATA%\\SoundHitch and restart.";
+        }
         routing = new RoutingState(OutputSettings.SettingsDirectory, HasRules, ruleWarning is null);
 
         menu.Items.Add("&Open SoundHitch", null, (_, _) => OpenWindow());
         menu.Items.Add(toggleItem);
+        menu.Items.Add(profileMenu);
+        menu.Opening += (_, _) =>
+        {
+            profileMenu.Enabled = profiles != null && openDialog is null && !changingProfile && window?.Enabled != false;
+            if (profileMenu.Enabled) BuildProfileMenu();
+            toggleItem.Enabled = profiles != null;
+        };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("E&xit", null, (_, _) => ExitThread());
         toggleItem.Click += (_, _) => ToggleRouting();
@@ -55,20 +70,27 @@ internal sealed class TrayApplication : ApplicationContext
         }
     }
 
-    private bool HasRules => assignments.Count != 0 || exceptions.Count != 0;
+    private bool HasRules => profiles != null &&
+        (profiles.Active.Assignments.Count != 0 || profiles.Active.Exceptions.Count != 0);
     private bool Monitoring => window?.Monitoring == true;
 
-    private Dictionary<string, string?> LoadRules(Func<Dictionary<string, string?>> load, string warning)
+    private void BuildProfileMenu()
     {
-        try
+        if (profiles is null) return;
+        var previous = profileMenu.DropDownItems.Cast<ToolStripItem>().ToArray();
+        profileMenu.DropDownItems.Clear();
+        foreach (var item in previous) item.Dispose();
+        foreach (var profile in profiles.Profiles)
         {
-            return load();
+            profileMenu.DropDownItems.Add(new ToolStripMenuItem(profile.Name.Replace("&", "&&"), null,
+                (_, _) => ChangeProfile(ProfileAction.Switch, profile.Name)) { Checked = profile == profiles.Active });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        profileMenu.DropDownItems.Add(new ToolStripSeparator());
+        profileMenu.DropDownItems.Add("&Manage profiles…", null, (_, _) =>
         {
-            ruleWarning = warning;
-            return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        }
+            OpenWindow();
+            window?.ShowProfiles();
+        });
     }
 
     internal static int Run(bool startup)
@@ -104,8 +126,14 @@ internal sealed class TrayApplication : ApplicationContext
 
         if (window is null)
         {
-            var displays = new DisplayOutputsPage(assignments, ApplyDisplayOutputs);
+            var displays = new DisplayOutputsPage(profiles?.Active.Assignments ?? new(), ApplyDisplayOutputs);
             window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
+            if (profiles != null)
+            {
+                window.Profiles.Requested += ChangeProfile;
+                window.UpdateProfiles(profiles);
+            }
+            else window.DisableProfileEditing();
             window.RememberRoutingChanged += remember =>
             {
                 routing.SetRemember(remember);
@@ -131,15 +159,76 @@ internal sealed class TrayApplication : ApplicationContext
         window.Activate();
     }
 
+    private void ChangeProfile(ProfileAction action, string source)
+    {
+        if (profiles is null || changingProfile || openDialog != null || window?.Enabled == false) return;
+        bool active = source == profiles.Active.Name;
+        if (active && action == ProfileAction.Switch) return;
+        bool switchProfile = action is ProfileAction.Switch or ProfileAction.Create or ProfileAction.Duplicate ||
+            (action == ProfileAction.Delete && active);
+        changingProfile = true;
+        try
+        {
+            string name = source;
+            if (action is ProfileAction.Create or ProfileAction.Rename or ProfileAction.Duplicate)
+            {
+                using var editor = new ProfileNameForm(profiles, action, source);
+                if (editor.ShowDialog(window) != DialogResult.OK) return;
+                name = editor.ProfileName;
+            }
+            if (action == ProfileAction.Delete)
+            {
+                if (profiles.Profiles.Count == 1) return;
+                string next = active ? $" “{profiles.Profiles.First(p => p != profiles.Active).Name}” will become active." : "";
+                if (MessageBox.Show(window, $"Delete “{source}” and its rules?{next}", AppName,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+            }
+            if (switchProfile && window?.ConfirmProfileChange(profiles.Active, action == ProfileAction.Delete) == false)
+                return;
+            switch (action)
+            {
+                case ProfileAction.Create: profiles.Create(name); break;
+                case ProfileAction.Duplicate: profiles.Duplicate(source, name); break;
+                case ProfileAction.Rename: profiles.Rename(source, name); break;
+                case ProfileAction.Delete: profiles.Delete(source); break;
+                case ProfileAction.Switch: profiles.Switch(source); break;
+            }
+            if (switchProfile)
+            {
+                router.ChangeProfile();
+                if (routing.Active && !HasRules && !router.Update(SessionSnapshot.Empty).Complete)
+                    ShowWarning("Some apps could not return to their previous outputs. Check the Windows volume mixer.");
+                window?.UpdateProfiles(profiles, reloadDisplays: true);
+                RulesChanged(refreshProfiles: false);
+            }
+            else
+            {
+                window?.UpdateProfiles(profiles, select: action == ProfileAction.Rename ? name : null);
+                RefreshStatus();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MessageBox.Show(window, $"Could not save the profile. {error.Message}", AppName,
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            changingProfile = false;
+        }
+    }
+
     private void ApplyDisplayOutputs(Dictionary<string, string?> outputs)
     {
-        assignments = outputs;
+        profiles!.SaveAssignments(outputs);
         RulesChanged();
     }
 
     private void ShowRouteMenu(string path, Point location)
     {
-        if (window is not { } owner || openDialog is not null) return;
+        if (window is not { } owner || openDialog is not null || profiles is null) return;
+        var exceptions = profiles.Active.Exceptions;
         var popup = new ContextMenuStrip();
         popup.Closed += (_, _) => owner.BeginInvoke(new Action(popup.Dispose));
         bool fixedOutput = exceptions.TryGetValue(path, out string? endpoint);
@@ -192,9 +281,10 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void ApplyRoute(string path, OutputChoice? choice, WindowIdentity? reference, bool refresh = true)
     {
+        if (profiles is null) return;
         try
         {
-            exceptions = UpdateFixedOutput(exceptions, path, choice, OutputSettings.SaveExceptions);
+            UpdateFixedOutput(profiles.Active.Exceptions, path, choice, profiles.SaveExceptions);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -205,12 +295,20 @@ internal sealed class TrayApplication : ApplicationContext
         if (refresh) RulesChanged();
     }
 
-    private void OpenFixedOutputs() => OpenConfiguration(() => new AppExceptionsForm(exceptions), form => exceptions = form.Exceptions);
+    private void OpenFixedOutputs()
+    {
+        if (profiles != null)
+            OpenConfiguration(() => new AppExceptionsForm(profiles.Active, profiles.SaveExceptions));
+    }
 
-    private void OpenFollowWindow() => OpenConfiguration(() => new FollowWindowForm(router.References, exceptions),
-        form => router.SetReference(form.AppPath, form.Reference));
+    private void OpenFollowWindow()
+    {
+        if (profiles != null)
+            OpenConfiguration(() => new FollowWindowForm(router.References, profiles.Active.Exceptions),
+                form => router.SetReference(form.AppPath, form.Reference));
+    }
 
-    private void OpenConfiguration<T>(Func<T> create, Action<T> accept) where T : Form
+    private void OpenConfiguration<T>(Func<T> create, Action<T>? accept = null) where T : Form
     {
         if (openDialog is not null)
         {
@@ -224,7 +322,7 @@ internal sealed class TrayApplication : ApplicationContext
             openDialog = form;
             if (form.ShowDialog(window) == DialogResult.OK)
             {
-                accept(form);
+                accept?.Invoke(form);
                 RulesChanged();
             }
         }
@@ -238,9 +336,9 @@ internal sealed class TrayApplication : ApplicationContext
         }
     }
 
-    private void RulesChanged()
+    private void RulesChanged(bool refreshProfiles = true)
     {
-        ruleWarning = null;
+        if (refreshProfiles && profiles != null) window?.UpdateProfiles(profiles);
         if (!HasRules && routing.Active)
         {
             routing.SetActive(false);
@@ -288,7 +386,7 @@ internal sealed class TrayApplication : ApplicationContext
         SessionSnapshot? snapshot = null;
         try
         {
-            snapshot = router.ReadSessions(assignments, exceptions);
+            snapshot = router.ReadSessions(profiles?.Active.Assignments ?? EmptyRules, profiles?.Active.Exceptions ?? EmptyRules);
             if (routing.Active)
             {
                 var (complete, sharedAcrossDisplays) = router.Update(snapshot);
@@ -342,7 +440,7 @@ internal sealed class TrayApplication : ApplicationContext
             (_, true) => "Shared app audio spans displays",
             _ => "Routing active"
         };
-        string text = $"{AppName} · {status}";
+        string text = profiles is null ? $"{AppName} · Profiles unavailable" : $"{AppName} · {profiles.Active.Name} · {status}";
         if (icon.Text != text)
         {
             icon.Text = text;

@@ -20,12 +20,14 @@ internal sealed class AppExceptionsForm : Form
     };
     private readonly IReadOnlyList<AudioEndpoint> outputs = CoreAudio.ListOutputs();
     private readonly Dictionary<string, string?> saved;
+    private readonly Action<Dictionary<string, string?>> saveExceptions;
     private bool changingApplication;
 
-    internal AppExceptionsForm(Dictionary<string, string?> exceptions)
+    internal AppExceptionsForm(RoutingProfile profile, Action<Dictionary<string, string?>> saveExceptions)
     {
-        saved = new Dictionary<string, string?>(exceptions, StringComparer.OrdinalIgnoreCase);
-        Text = "Fixed app outputs";
+        this.saveExceptions = saveExceptions;
+        saved = new Dictionary<string, string?>(profile.Exceptions, StringComparer.OrdinalIgnoreCase);
+        Text = $"Fixed app outputs · {profile.Name}";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(588, 265);
@@ -84,8 +86,6 @@ internal sealed class AppExceptionsForm : Form
         PopulateApplications();
         Shown += (_, _) => (applications.Items.Count > 0 ? (Control)applications : browse).Select();
     }
-
-    internal Dictionary<string, string?> Exceptions => saved;
 
     private void PopulateApplications()
     {
@@ -191,7 +191,7 @@ internal sealed class AppExceptionsForm : Form
     {
         try
         {
-            OutputSettings.SaveExceptions(saved);
+            saveExceptions(saved);
             DialogResult = DialogResult.OK;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
