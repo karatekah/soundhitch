@@ -94,9 +94,8 @@ internal static partial class CoreAudio
             catch (InvalidOperationException) { } // UI handle was disposed during shutdown.
         }
 
-        private static bool IsAudioError(Exception error) => error is COMException or InvalidComObjectException
-            or InvalidCastException or ArgumentException or UnauthorizedAccessException or InvalidOperationException
-            or IOException or NotSupportedException;
+        private static bool IsAudioError(Exception error) => IsDeviceError(error) ||
+            error is ArgumentException or InvalidOperationException or NotSupportedException;
 
         private sealed class Subscriptions : IDisposable
         {

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows.Forms.Automation;
 
 namespace SoundHitch;
@@ -128,7 +127,7 @@ internal sealed class DisplayOutputsPage : TabPage
         {
             outputs = CoreAudio.ListOutputs();
         }
-        catch (COMException)
+        catch (Exception error) when (CoreAudio.IsDeviceError(error))
         {
             feedback.Text = RefreshError;
             return false;

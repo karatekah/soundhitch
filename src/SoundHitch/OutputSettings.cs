@@ -7,30 +7,31 @@ internal static class OutputSettings
     internal static readonly string SettingsDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundHitch");
 
-    internal static ProfileStore LoadProfiles() => ProfileStore.Load(SettingsDirectory,
-        () => new RoutingProfile("Default", Read("outputs.json"), Read("exceptions.json")));
+    private static readonly JsonSerializerOptions ReadOptions = new() { AllowDuplicateProperties = false };
 
-    private static Dictionary<string, string?> Read(string filename)
+    internal static ProfileStore LoadProfiles() => LoadProfiles(SettingsDirectory,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DinamicScreenSound"));
+
+    internal static ProfileStore LoadProfiles(string directory, string legacyDirectory)
     {
-        string path = Path.Combine(SettingsDirectory, filename);
-        string json;
+        Dictionary<string, string?> Read(string filename) =>
+            ReadJson<Dictionary<string, string?>>(Path.Combine(directory, filename)) ??
+            ReadJson<Dictionary<string, string?>>(Path.Combine(legacyDirectory, filename)) ?? new();
+
+        return ProfileStore.Load(directory, () => new RoutingProfile("Default", Read("outputs.json"), Read("exceptions.json")));
+    }
+
+    // Only a missing file permits fallback. A corrupt or inaccessible file must be preserved.
+    internal static T? ReadJson<T>(string path) where T : class
+    {
         try
         {
-            json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), ReadOptions) ?? throw new JsonException();
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DinamicScreenSound", filename);
-            if (!File.Exists(legacy))
-            {
-                return new(StringComparer.OrdinalIgnoreCase);
-            }
-            json = File.ReadAllText(legacy);
+            return null;
         }
-
-        var saved = JsonSerializer.Deserialize<Dictionary<string, string?>>(json) ?? throw new JsonException();
-        return new Dictionary<string, string?>(saved, StringComparer.OrdinalIgnoreCase);
     }
 
     internal static void WriteJson<T>(string path, T value)

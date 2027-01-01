@@ -22,6 +22,8 @@ Clear the checkbox to always start paused. Changing this option leaves the curre
 
 If Windows is still detecting audio devices, SoundHitch waits for a usable output and retries automatically. A missing device uses the Windows default when available. SoundHitch keeps the saved assignment and switches back when the device returns.
 
+After sleep, SoundHitch reconnects to Windows audio and window notifications. It checks the display twice again before applying a display rule. Paused routing stays paused. If a device disappears during an output switch, SoundHitch checks both Windows audio preferences on the next attempt. Manual changes in the volume mixer take priority.
+
 ### Global keyboard shortcuts
 
 Open **Settings → Configure shortcuts**, select **Enable global shortcuts**, then choose **Save**. Shortcuts are off by default. They work while SoundHitch is running, even when another app has focus or the main window is closed to the tray.
@@ -104,6 +106,8 @@ An app keeps its current output while its windows span different displays. When 
 Open **Overview** while an app is playing audio. Each row shows the app’s icon and name, its display number, the output Windows reports and a status. In a narrow window, display numbers appear below the app name. The panel uses the executable name and a generic icon when it cannot load app details.
 
 **Display rule**, **Fixed output** and **Followed window** identify the rule that matches the current output. While paused, you can compare routes without changing them. **Different output** means the actual device differs from the rule. Check **Sessions** to see both devices.
+
+Some players keep using the previous device after Windows accepts a new preference. If **Different output** persists, check the app’s own output selector and restart the app if needed. SoundHitch reports the device Windows observes for the session.
 
 SoundHitch groups processes from the same executable. If the app has several active outputs, the row lists each device once. A **Display conflict** takes priority over **Multiple outputs** so you can see when choosing a window would resolve the conflict.
 
@@ -196,12 +200,24 @@ Use English for code, documentation, and commit messages. Use the `type(scope): 
 
 Run the routing checks with `dotnet run --project tests`.
 
-### Measure routing performance
+### Verify recovery and live routing
 
-Use a Windows desktop with an active audio output, the .NET 10 SDK and the two Git tags below. Run the tests in sequence with the same applications open. A second display enables the window movement test.
+The test suite uses temporary settings and an in-memory mixer for disconnects, interrupted writes, manual overrides and profile changes. It simulates suspend and resume notifications without putting Windows to sleep. Native shortcut checks use test-owned windows and release the shortcuts on exit.
+
+To verify a real output switch, connect two displays and two audio outputs. Exit any running tray instance. Run `dotnet run --project src/SoundHitch -- list`, then pass the exact name of a unique non-default output.
 
 ```powershell
-foreach ($revision in 'v1.0.0', 'v1.0.7', 'current') {
+.\scripts\Measure-Routing.ps1 -VerifyOutput 'Name of the second audio output'
+```
+
+This optional check moves a silent WASAPI player to the second display. Only the test player receives a temporary output preference. The check verifies the actual session device, restores both Windows audio roles and checks playback on the original device. The player follows the default endpoint Windows reports for its process. Other players can respond differently.
+
+### Measure routing performance
+
+Use a Windows desktop with an active audio output, the .NET 10 SDK and the Git tags below. Run the tests in sequence with the same applications open. A second display enables the window movement test.
+
+```powershell
+foreach ($revision in 'v1.0.0', 'v1.0.7', 'v1.0.8', 'current') {
     .\scripts\Measure-Routing.ps1 -Revision $revision -Seconds 25
 }
 ```

@@ -17,7 +17,8 @@ internal sealed class RoutingState
         path = Path.Combine(directory, "routing.json");
         try
         {
-            var saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(path)) ?? throw new JsonException();
+            var saved = OutputSettings.ReadJson<Saved>(path);
+            if (saved is null) return; // First run, including upgrades without routing.json.
             Remember = saved.Remember;
             Active = Remember && saved.Active && hasRules && rulesLoaded;
             if (rulesLoaded && !hasRules && saved.Active)
@@ -25,10 +26,6 @@ internal sealed class RoutingState
                 // A later, unrelated rule must not reactivate an abandoned configuration.
                 Save(Remember);
             }
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            // First run, including upgrades from versions without routing.json.
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

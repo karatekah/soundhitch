@@ -5,13 +5,13 @@ namespace SoundHitch;
 
 internal sealed class TemporaryOutput
 {
-    private readonly AudioPolicy policy;
+    private readonly IAudioPreferences policy;
     private readonly (int Role, string? Original)[] previous;
     private readonly Dictionary<int, string?> changed = new();
 
     internal bool HasChanges => changed.Count != 0;
 
-    internal TemporaryOutput(AudioPolicy policy, Process process)
+    internal TemporaryOutput(IAudioPreferences policy, Process process)
     {
         this.policy = policy;
         const int consoleRole = 0;
@@ -28,26 +28,36 @@ internal sealed class TemporaryOutput
     {
         string? target = endpointId is null ? null : AudioPolicy.DevicePath(endpointId);
         uint pid = (uint)process.Id;
-        foreach (var (role, original) in previous)
+        string? Expected(int role, string? original) => changed.GetValueOrDefault(role, original);
+        void Verify(int role, string? expected)
         {
             if (process.HasExited)
             {
-                throw new InvalidOperationException("The application closed during the test.");
+                throw new InvalidOperationException("The application closed during the output switch.");
             }
 
-            string? current = policy.GetPreference(pid, role);
-            string? expected = changed.TryGetValue(role, out string? lastApplied) ? lastApplied : original;
-            if (!string.Equals(current, expected, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(policy.GetPreference(pid, role), expected, StringComparison.OrdinalIgnoreCase))
             {
                 throw new OutputChangedException();
             }
+        }
 
-            if (string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
+        // Respect a manual change to either role before writing the first one.
+        foreach (var (role, original) in previous)
+            Verify(role, Expected(role, original));
+
+        bool wrote = false;
+        foreach (var (role, original) in previous)
+        {
+            string? expected = Expected(role, original);
+            if (string.Equals(target, expected, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
+            if (wrote) Verify(role, expected);
             policy.SetPreference(pid, role, target);
+            wrote = true;
             if (string.Equals(target, original, StringComparison.OrdinalIgnoreCase))
             {
                 changed.Remove(role);
@@ -62,7 +72,7 @@ internal sealed class TemporaryOutput
     internal void Restore(Process process)
     {
         uint pid = (uint)process.Id;
-        COMException? failure = null;
+        Exception? failure = null;
         foreach (var (role, original) in previous)
         {
             if (!changed.TryGetValue(role, out string? expected))
@@ -85,7 +95,7 @@ internal sealed class TemporaryOutput
 
                 changed.Remove(role);
             }
-            catch (COMException error)
+            catch (Exception error) when (AudioPolicy.IsPreferenceError(error))
             {
                 failure ??= error;
             }

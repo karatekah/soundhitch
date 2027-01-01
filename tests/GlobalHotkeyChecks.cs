@@ -1,5 +1,6 @@
 using SoundHitch;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 internal static class GlobalHotkeyChecks
@@ -29,6 +30,8 @@ internal static class GlobalHotkeyChecks
         }
 
         var (first, second, spare) = (available[0], available[1], available[2]);
+        CheckQueuedPress(first);
+        CheckProfileRecovery(first, second);
         CheckStartupConflict(first, second);
         using var other = new GlobalHotkeys();
         using (var owner = new GlobalHotkeys())
@@ -56,6 +59,65 @@ internal static class GlobalHotkeyChecks
         }
         Apply(other, spare);
         Console.WriteLine("Native hotkey checks passed.");
+    }
+
+    private static void CheckQueuedPress(Keys chord)
+    {
+        using var owner = new GlobalHotkeys();
+        var received = new List<ShortcutAction>();
+        owner.Pressed += received.Add;
+        var bindings = new Dictionary<ShortcutAction, Keys> { [ShortcutAction.NextProfile] = chord };
+        void QueuePress()
+        {
+            // Only the test window receives this synthetic WM_HOTKEY. Its first binding has ID 1.
+            const int controlAltShift = 7;
+            int data = ((int)(chord & Keys.KeyCode) << 16) | controlAltShift;
+            if (!PostMessageW(owner.Handle, 0x0312, 1, data))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        if (!owner.TryApply(bindings, QueuePress, out _)) throw new Exception("Could not register profile shortcut.");
+        Application.DoEvents();
+        if (received.Count != 0) throw new Exception("A press during Save escaped the shortcut dialog.");
+        QueuePress();
+        Application.DoEvents();
+        if (received is not [ShortcutAction.NextProfile]) throw new Exception("Fresh profile shortcut was lost.");
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    private static void CheckProfileRecovery(Keys next, Keys previous)
+    {
+        var dir = Directory.CreateTempSubdirectory("SoundHitch-ProfileKeys-");
+        try
+        {
+            var settings = new ShortcutSettings(true, new Dictionary<ShortcutAction, Keys>
+            {
+                [ShortcutAction.NextProfile] = next,
+                [ShortcutAction.PreviousProfile] = previous
+            });
+            var profiles = ProfileStore.Load(dir.FullName, () => new RoutingProfile("Default", new(), new()));
+            profiles.Create("Work");
+            using (var initial = new ShortcutManager(dir.FullName, _ => { }))
+            {
+                if (initial.Save(settings) != null) throw new Exception("Saving profile shortcuts failed.");
+            }
+            using (var blocker = new GlobalHotkeys())
+            {
+                Apply(blocker, next, previous);
+                using var blocked = new ShortcutManager(dir.FullName, _ => { });
+                if (blocked.Warning == null || blocked.Display(ShortcutAction.NextProfile) != "" ||
+                    blocked.Display(ShortcutAction.PreviousProfile) != "")
+                    throw new Exception("Unavailable profile shortcuts must not appear active.");
+                profiles.Switch(profiles.AdjacentName(previous: false));
+            }
+            using var restored = new ShortcutManager(dir.FullName, _ => { });
+            if (restored.Warning != null || restored.Display(ShortcutAction.NextProfile) != ShortcutSettings.Format(next) ||
+                restored.Display(ShortcutAction.PreviousProfile) != ShortcutSettings.Format(previous))
+                throw new Exception("A restart should retry all saved shortcuts across profile switches.");
+        }
+        finally { dir.Delete(recursive: true); }
     }
 
     private static void CheckStartupConflict(Keys first, Keys second)

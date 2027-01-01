@@ -1,11 +1,14 @@
 param(
-    [ValidateSet('v1.0.0', 'v1.0.7', 'current')][string]$Revision = 'current',
+    [ValidateSet('v1.0.0', 'v1.0.7', 'v1.0.8', 'current')][string]$Revision = 'current',
     [ValidateRange(5, 300)][int]$Seconds = 25,
-    [string]$Dotnet = 'dotnet'
+    [string]$Dotnet = 'dotnet',
+    [string]$VerifyOutput
 )
 
-# Build a private probe. Never toggle the user's tray instance or write audio preferences.
+# The default benchmark never writes audio preferences. The opt-in live check
+# can change only its own disposable player, never the user's tray instance.
 $ErrorActionPreference = 'Stop'
+if ($VerifyOutput -and $Revision -ne 'current') { throw 'Live verification requires the current checkout.' }
 $root = Split-Path $PSScriptRoot
 $buildRoot = Join-Path $root 'src/SoundHitch/bin'
 $work = Join-Path $buildRoot ("measure-" + [guid]::NewGuid().ToString("N"))
@@ -26,24 +29,34 @@ function Edit-ProbeSource($file, $pattern, $replacement) {
     if ($source -notmatch $pattern) { throw "Unsupported source in $file" }
     ($source -replace $pattern, $replacement) | Set-Content -LiteralPath $path -Encoding utf8
 }
-Edit-ProbeSource 'OutputSettings.cs' 'Environment\.GetFolderPath\(Environment\.SpecialFolder\.LocalApplicationData\)' 'AppContext.BaseDirectory'
-Edit-ProbeSource 'DesktopRouter.cs' '(?m)^\s+Apply\(path, [^\r\n]+(target(?:\.Value)?)\.EndpointId\);' ' RoutingBenchmark.Decision(path, $1.DisplayKey);'
-Edit-ProbeSource 'DesktopRouter.cs' 'private void Apply\(' 'private void DisabledApply('
-Edit-ProbeSource 'AudioSessions.cs' 'return sessions;' 'RoutingBenchmark.Sample(sessions); return sessions;'
-Edit-ProbeSource 'TrayApplication.cs' 'sealed class TrayApplication' 'sealed partial class TrayApplication'
-Edit-ProbeSource 'TrayApplication.cs' 'icon\.Visible = true;' 'icon.Visible = false;'
-Copy-Item "$PSScriptRoot/RoutingBenchmark.cs" -Destination $src
-if ($Revision -eq 'v1.0.0') {
-    Edit-ProbeSource 'RoutingBenchmark.cs' 'new TrayApplication\(true\)' 'new TrayApplication()'
+if ($VerifyOutput) {
+    $entry = 'SoundHitch.LiveRouting'
+    Copy-Item "$PSScriptRoot/LiveRouting.cs" -Destination $src
+} else {
+    $entry = 'SoundHitch.RoutingBenchmark'
+    Edit-ProbeSource 'OutputSettings.cs' 'Environment\.GetFolderPath\(Environment\.SpecialFolder\.LocalApplicationData\)' 'AppContext.BaseDirectory'
+    Edit-ProbeSource 'DesktopRouter.cs' '(?m)^\s+Apply\(path, [^\r\n]+(target(?:\.Value)?)\.EndpointId\);' ' RoutingBenchmark.Decision(path, $1.DisplayKey);'
+    Edit-ProbeSource 'DesktopRouter.cs' 'private void Apply\(' 'private void DisabledApply('
+    Edit-ProbeSource 'AudioSessions.cs' 'return sessions;' 'RoutingBenchmark.Sample(sessions); return sessions;'
+    Edit-ProbeSource 'TrayApplication.cs' 'sealed class TrayApplication' 'sealed partial class TrayApplication'
+    Edit-ProbeSource 'TrayApplication.cs' 'icon\.Visible = true;' 'icon.Visible = false;'
+    Copy-Item "$PSScriptRoot/RoutingBenchmark.cs" -Destination $src
+    if ($Revision -eq 'v1.0.0') {
+        Edit-ProbeSource 'RoutingBenchmark.cs' 'new TrayApplication\(true\)' 'new TrayApplication()'
+    }
 }
-& $Dotnet build "$src/SoundHitch.csproj" -c Release -p:StartupObject=SoundHitch.RoutingBenchmark -p:NuGetAudit=false --nologo
+& $Dotnet build "$src/SoundHitch.csproj" -c Release "-p:StartupObject=$entry" -p:NuGetAudit=false --nologo
 if ($LASTEXITCODE) { throw 'Benchmark build failed' }
 $bin = "$src/bin/Release/net10.0-windows"
 $previousRoot = $env:DOTNET_ROOT
 try {
     $env:DOTNET_ROOT = Split-Path (Get-Command $Dotnet).Source
-    & "$bin/SoundHitch.exe" $Revision $Seconds
-    if ($LASTEXITCODE) { throw 'Benchmark failed' }
+    if ($VerifyOutput) {
+        & "$bin/SoundHitch.exe" --verify-output $VerifyOutput
+    } else {
+        & "$bin/SoundHitch.exe" $Revision $Seconds
+    }
+    if ($LASTEXITCODE) { throw 'Routing check failed' }
 } finally {
     $env:DOTNET_ROOT = $previousRoot
 }

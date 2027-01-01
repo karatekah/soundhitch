@@ -25,23 +25,17 @@ internal sealed class ProfileStore
     internal static ProfileStore Load(string directory, Func<RoutingProfile> legacy)
     {
         string path = Path.Combine(directory, "profiles.json");
-        string json;
         try
         {
-            json = File.ReadAllText(path);
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            var first = Copy(legacy());
-            return new ProfileStore(path, [first], first);
-        }
+            var saved = OutputSettings.ReadJson<Saved>(path);
+            if (saved is null)
+            {
+                var first = Copy(legacy());
+                return new ProfileStore(path, [first], first);
+            }
+            if (saved.Profiles is not { Count: > 0 })
+                throw new JsonException("At least one profile is required.");
 
-        var saved = JsonSerializer.Deserialize<Saved>(json, new JsonSerializerOptions { AllowDuplicateProperties = false });
-        if (saved?.Profiles is not { Count: > 0 })
-            throw new JsonException("At least one profile is required.");
-
-        try
-        {
             var profiles = saved.Profiles.Select(Copy).ToArray();
             if (profiles.DistinctBy(profile => profile.Name, Names).Count() != profiles.Length)
                 throw new JsonException("Profile names must be unique.");

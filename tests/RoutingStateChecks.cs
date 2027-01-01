@@ -32,7 +32,12 @@ internal static class RoutingStateChecks
             if (Open(rules: false).Active || Open().Active)
                 throw new Exception("Removing every rule must clear automatic resume.");
 
-            foreach (var invalid in new[] { "{", "null", "{\"Active\":true}", "{\"Active\":\"yes\",\"Remember\":true}" })
+            foreach (var invalid in new[]
+            {
+                "{", "null", """{"Active":true}""", """{"Active":"yes","Remember":true}""",
+                """{"Remember":true,"Active":false,"Active":true}""",
+                """{"Remember":false,"Remember":true,"Active":true}"""
+            })
             {
                 File.WriteAllText(path, invalid);
                 state = Open();

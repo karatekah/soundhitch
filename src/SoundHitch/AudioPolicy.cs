@@ -2,7 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace SoundHitch;
 
-internal sealed class AudioPolicy : IDisposable
+internal interface IAudioPreferences : IDisposable
+{
+    string? GetPreference(uint processId, int role);
+    void SetPreference(uint processId, int role, string? devicePath);
+}
+
+internal sealed class AudioPolicy : IAudioPreferences
 {
     private const int Render = 0;
     private const string DevicePathPrefix = @"\\?\SWD#MMDEVAPI#";
@@ -10,6 +16,10 @@ internal sealed class AudioPolicy : IDisposable
     private readonly IntPtr factory;
     private readonly GetEndpoint getEndpoint;
     private readonly SetEndpoint setEndpoint;
+
+    // Windows can return E_INVALIDARG while an audio PID is appearing or disappearing.
+    internal static bool IsPreferenceError(Exception error) =>
+        error is ArgumentException || CoreAudio.IsDeviceError(error);
 
     internal AudioPolicy()
     {
@@ -40,7 +50,7 @@ internal sealed class AudioPolicy : IDisposable
         }
     }
 
-    internal string? GetPreference(uint processId, int role)
+    public string? GetPreference(uint processId, int role)
     {
         int result = getEndpoint(factory, processId, Render, role, out IntPtr devicePath);
         try
@@ -64,7 +74,7 @@ internal sealed class AudioPolicy : IDisposable
 
     internal static string DevicePath(string endpointId) => DevicePathPrefix + endpointId + RenderInterfaceSuffix;
 
-    internal void SetPreference(uint processId, int role, string? devicePath)
+    public void SetPreference(uint processId, int role, string? devicePath)
     {
         IntPtr endpoint = IntPtr.Zero;
         if (devicePath is not null)

@@ -1,5 +1,6 @@
 using SoundHitch;
 
+RoutingRecoveryChecks.Run();
 StartupChecks.Run();
 RoutingStateChecks.Run();
 ProfileStoreChecks.Run();

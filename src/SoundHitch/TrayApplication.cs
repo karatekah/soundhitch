@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace SoundHitch;
@@ -60,7 +59,7 @@ internal sealed class TrayApplication : ApplicationContext
                 OpenWindow();
             }
         };
-        sampler = new RoutingSampler(SampleSessions);
+        sampler = new RoutingSampler(SampleSessions, router.ResetSamples);
         shortcuts = new ShortcutManager(OutputSettings.SettingsDirectory, RunShortcut);
         RefreshShortcuts();
         RefreshStatus();
@@ -319,7 +318,7 @@ internal sealed class TrayApplication : ApplicationContext
             if (fixedOutput && endpoint is not null && !labels.ContainsKey(endpoint))
                 popup.Items.Add(new ToolStripMenuItem("Unavailable saved output") { Checked = true, Enabled = false });
         }
-        catch (COMException)
+        catch (Exception error) when (CoreAudio.IsDeviceError(error))
         {
             popup.Items.Add(new ToolStripMenuItem("Devices unavailable") { Enabled = false });
         }
@@ -385,7 +384,7 @@ internal sealed class TrayApplication : ApplicationContext
                 RulesChanged();
             }
         }
-        catch (COMException)
+        catch (Exception error) when (CoreAudio.IsDeviceError(error))
         {
             ShowWarning("Could not list audio devices. Try again after Windows reconnects the devices.");
         }
@@ -455,7 +454,7 @@ internal sealed class TrayApplication : ApplicationContext
                 SetRoutingNotice(problem, sharedAcrossDisplays);
             }
         }
-        catch (COMException)
+        catch (Exception error) when (CoreAudio.IsDeviceError(error))
         {
             router.ResetSamples();
             if (routing.Active)

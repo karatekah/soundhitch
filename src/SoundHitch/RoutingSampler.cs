@@ -36,6 +36,7 @@ internal sealed class RoutingSampler : IDisposable
     private readonly Control dispatcher = new();
     private readonly System.Windows.Forms.Timer timer = new();
     private readonly Func<bool> sample;
+    private readonly Action resetSamples;
     private WindowChangeMonitor? windows;
     private CoreAudio.AudioNotifications? audio;
     private SampleSchedule? schedule;
@@ -45,9 +46,10 @@ internal sealed class RoutingSampler : IDisposable
     private volatile bool disposed;
     private int posted;
 
-    internal RoutingSampler(Func<bool> sample)
+    internal RoutingSampler(Func<bool> sample, Action resetSamples)
     {
         this.sample = sample;
+        this.resetSamples = resetSamples;
         dispatcher.CreateControl();
         timer.Tick += OnTick;
     }
@@ -55,6 +57,7 @@ internal sealed class RoutingSampler : IDisposable
     internal void Configure(bool active, bool visible)
     {
         if (disposed || (routing == active && liveView == visible)) return;
+        bool listening = routing || liveView;
         routing = active;
         liveView = visible;
         if (!active && !visible)
@@ -62,23 +65,47 @@ internal sealed class RoutingSampler : IDisposable
             Stop();
             return;
         }
-        if (schedule == null)
+        if (!listening)
         {
-            schedule = new SampleSchedule();
-            windows = new WindowChangeMonitor(Changed);
-            audio = new CoreAudio.AudioNotifications(Changed);
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
+            StartMonitoring();
         }
         Refresh();
     }
 
+    private void StartMonitoring()
+    {
+        schedule = new SampleSchedule();
+        windows = new WindowChangeMonitor(Changed);
+        audio = new CoreAudio.AudioNotifications(Changed);
+    }
+
     internal void Refresh() => Arm(1);
 
-    private void DisplayChanged(object? sender, EventArgs e) => Changed();
-    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    private void DisplayChanged(object? sender, EventArgs e) => Dispatch(() =>
     {
-        if (e.Mode == PowerModes.Resume) Changed();
+        if (schedule == null) return;
+        resetSamples();
+        Refresh();
+    });
+
+    internal void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume)) return;
+        Dispatch(() =>
+        {
+            if (disposed || (!routing && !liveView)) return;
+            // Session subscriptions, monitor handles and pending timers can all
+            // be stale on wake. Also handle a resume with no preceding suspend.
+            StopMonitoring();
+            resetSamples();
+            if (e.Mode == PowerModes.Resume)
+            {
+                StartMonitoring();
+                Refresh();
+            }
+        });
     }
 
     // Core Audio can signal on a worker thread. Only the UI thread touches the
@@ -86,13 +113,25 @@ internal sealed class RoutingSampler : IDisposable
     private void Changed()
     {
         if (disposed || Interlocked.Exchange(ref posted, 1) != 0) return;
+        Post(() =>
+        {
+            Interlocked.Exchange(ref posted, 0);
+            Arm(20);
+        });
+    }
+
+    private void Dispatch(Action action)
+    {
+        if (disposed) return;
+        if (dispatcher.InvokeRequired) Post(action);
+        else action();
+    }
+
+    private void Post(Action action)
+    {
         try
         {
-            dispatcher.BeginInvoke(() =>
-            {
-                Interlocked.Exchange(ref posted, 0);
-                Arm(20);
-            });
+            dispatcher.BeginInvoke(action);
         }
         catch (InvalidOperationException) when (disposed) { }
     }
@@ -126,11 +165,16 @@ internal sealed class RoutingSampler : IDisposable
 
     private void Stop()
     {
+        SystemEvents.DisplaySettingsChanged -= DisplayChanged;
+        SystemEvents.PowerModeChanged -= PowerChanged;
+        StopMonitoring();
+    }
+
+    private void StopMonitoring()
+    {
         if (schedule == null) return;
         schedule = null;
         timer.Stop();
-        SystemEvents.DisplaySettingsChanged -= DisplayChanged;
-        SystemEvents.PowerModeChanged -= PowerChanged;
         windows?.Dispose();
         windows = null;
         audio?.Dispose();

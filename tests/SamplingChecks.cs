@@ -1,4 +1,5 @@
 using SoundHitch;
+using Microsoft.Win32;
 using System.Diagnostics;
 using System.Windows.Forms;
 
@@ -50,13 +51,14 @@ internal static class SamplingChecks
         router.Update(On(null));
         Check(!router.NeedsConfirmation, "A fixed output does not depend on display stability.");
         CheckSamplerLifecycle();
+        CheckResume(On("B"));
         Console.WriteLine("Event scheduling and display confirmation checks passed.");
     }
 
     private static void CheckSamplerLifecycle()
     {
         int reads = 0;
-        using var sampler = new RoutingSampler(() => ++reads == 1);
+        using var sampler = new RoutingSampler(() => ++reads == 1, () => { });
         sampler.Configure(active: true, visible: false);
         PumpUntil(() => reads >= 2);
         Check(reads >= 2, "Routing in the tray should read and confirm.");
@@ -75,6 +77,32 @@ internal static class SamplingChecks
         int stopped = reads;
         PumpUntil(() => reads > stopped, 150);
         Check(reads == stopped, "Closing the app must cancel queued reads.");
+    }
+
+    private static void CheckResume(SessionSnapshot screen)
+    {
+        using var router = new DesktopRouter();
+        router.Update(screen);
+        var confirmations = new List<bool>();
+        using var sampler = new RoutingSampler(() =>
+        {
+            router.Update(screen);
+            confirmations.Add(router.NeedsConfirmation);
+            return router.NeedsConfirmation;
+        }, router.ResetSamples);
+        sampler.Configure(active: true, visible: false);
+        sampler.PowerChanged(sampler, new PowerModeChangedEventArgs(PowerModes.Suspend));
+        sampler.Refresh();
+        PumpUntil(() => confirmations.Count > 0, 200);
+        Check(confirmations.Count == 0, "Suspend must cancel a pending read.");
+        sampler.PowerChanged(sampler, new PowerModeChangedEventArgs(PowerModes.Resume));
+        PumpUntil(() => confirmations.Count >= 2);
+        Check(confirmations is [true, false, ..], "Resume must require two fresh display samples.");
+        sampler.Configure(active: false, visible: false);
+        confirmations.Clear();
+        sampler.PowerChanged(sampler, new PowerModeChangedEventArgs(PowerModes.Resume));
+        PumpUntil(() => confirmations.Count > 0, 200);
+        Check(confirmations.Count == 0, "A delayed resume signal must not start paused background routing.");
     }
 
     private static void PumpUntil(Func<bool> done, int timeout = 3000)

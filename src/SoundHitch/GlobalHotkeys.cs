@@ -24,7 +24,6 @@ internal sealed class GlobalHotkeys : NativeWindow, IDisposable
 
         unavailable = Keys.None;
         var pending = new Dictionary<int, Binding>(bindings.Count);
-        bool remapped = false;
         applying = true;
         try
         {
@@ -41,21 +40,15 @@ internal sealed class GlobalHotkeys : NativeWindow, IDisposable
                         return false;
                     }
                 }
-                else if (existing.Value.Action != action)
-                {
-                    remapped = true;
-                }
                 pending.Add(id, new Binding(chord, action));
             }
 
             commit();
             ObjectDisposedException.ThrowIf(disposed, this);
-            // An already queued press of a reused chord must not fire its new action.
-            if (remapped)
-            {
-                const uint remove = 1; // PM_REMOVE
-                while (PeekMessageW(out _, Handle, WmHotkey, WmHotkey, remove)) { }
-            }
+            // New and reused chords can queue presses during the synchronous settings write.
+            // Discard them before the editor closes and shortcut handling resumes.
+            const uint remove = 1; // PM_REMOVE
+            while (PeekMessageW(out _, Handle, WmHotkey, WmHotkey, remove)) { }
             (active, pending) = (pending, active);
             return true;
         }

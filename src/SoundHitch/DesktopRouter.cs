@@ -6,12 +6,12 @@ using System.Runtime.InteropServices;
 
 namespace SoundHitch;
 
-internal sealed class DesktopRouter : IDisposable
+internal sealed class DesktopRouter(IAudioPreferences? preferences = null) : IDisposable
 {
     private readonly Dictionary<string, AppRoute> routes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, WindowIdentity> references = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> previousDisplays = new(StringComparer.OrdinalIgnoreCase);
-    private AudioPolicy? policy;
+    private IAudioPreferences? policy = preferences;
     private bool profileChanged;
 
     internal bool NeedsConfirmation { get; private set; }
@@ -110,13 +110,13 @@ internal sealed class DesktopRouter : IDisposable
         NeedsConfirmation = false;
         var samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool complete = true;
-        if (profileChanged && snapshot != SessionSnapshot.NoOutputs)
+        if (snapshot != SessionSnapshot.NoOutputs && (profileChanged || routes.Values.Any(route => route.RestorePending)))
         {
             // Leave managed apps in place. Apply their new targets directly, without a detour
             // through the old Windows output. Release only apps omitted by the new rules.
             var managed = snapshot.Apps.Where(app => app.Target != null && app.Path != null)
                 .Select(app => app.Path!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            complete = Restore(managed) == 0;
+            complete = Restore(managed, retryOnly: !profileChanged) == 0;
             profileChanged = false;
         }
         bool sharedAcrossDisplays = false;
@@ -142,7 +142,7 @@ internal sealed class DesktopRouter : IDisposable
             {
                 Apply(path, (int)app.Sessions.First().ProcessId, target.EndpointId);
             }
-            catch (Exception error) when (error is COMException or Win32Exception)
+            catch (Exception error) when (AudioPolicy.IsPreferenceError(error) || error is Win32Exception)
             {
                 complete = false;
             }
@@ -236,6 +236,9 @@ internal sealed class DesktopRouter : IDisposable
 
         try
         {
+            // A device can vanish between the console and multimedia writes.
+            // The old target is no longer reliable until both writes succeed.
+            route.Applied = false;
             route.Output.Apply(process, target);
             route.EndpointId = target;
             route.Applied = true;
@@ -250,11 +253,15 @@ internal sealed class DesktopRouter : IDisposable
         }
     }
 
-    internal int Restore(IReadOnlySet<string>? managed = null)
+    internal int Restore() => Restore(null, retryOnly: false);
+
+    private int Restore(IReadOnlySet<string>? managed, bool retryOnly)
     {
         int failures = 0;
         foreach ((string path, AppRoute route) in routes)
         {
+            if (retryOnly && !route.RestorePending) continue;
+            route.RestorePending = false;
             if (managed?.Contains(path) == true) continue;
             route.Applied = false;
             if (!route.Output.HasChanges)
@@ -277,9 +284,11 @@ internal sealed class DesktopRouter : IDisposable
                     failures++;
                 }
             }
-            catch (Exception error) when (error is COMException or Win32Exception or InvalidOperationException)
+            catch (Exception error) when (AudioPolicy.IsPreferenceError(error) || error is Win32Exception or InvalidOperationException)
             {
                 failures++;
+                // Retry only this app, and only while it is still outside the active profile.
+                route.RestorePending = route.Output.HasChanges;
             }
         }
 
@@ -345,5 +354,6 @@ internal sealed class DesktopRouter : IDisposable
         internal string? EndpointId { get; set; }
         internal bool Applied { get; set; }
         internal bool ManuallyChanged { get; set; }
+        internal bool RestorePending { get; set; }
     }
 }

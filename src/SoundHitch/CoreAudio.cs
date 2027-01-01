@@ -28,6 +28,10 @@ internal static partial class CoreAudio
     private const uint Active = 1;
     private const int NotFound = unchecked((int)0x80070490);
 
+    // The runtime maps some audio HRESULTs to specific managed exceptions.
+    internal static bool IsDeviceError(Exception error) => error is COMException or InvalidComObjectException
+        or InvalidCastException or UnauthorizedAccessException or IOException;
+
     internal static IReadOnlyList<AudioEndpoint> ListOutputs()
     {
         var enumerator = (IDeviceEnumerator)new DeviceEnumerator();

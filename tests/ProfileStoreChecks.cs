@@ -11,6 +11,7 @@ internal static class ProfileStoreChecks
             () => throw new Exception("Existing profiles must not fall back to legacy settings."));
         try
         {
+            CheckUpgrade(directory.FullName);
             var legacy = new RoutingProfile("Default", new() { ["Display A"] = "hdmi" }, new() { ["App.exe"] = null });
             var store = ProfileStore.Load(directory.FullName, () => legacy);
             if (File.Exists(file) || store.Active.Name != "Default" || store.Active.Assignments["display a"] != "hdmi" ||
@@ -92,6 +93,67 @@ internal static class ProfileStoreChecks
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void CheckUpgrade(string root)
+    {
+        string current = Path.Combine(root, "SoundHitch");
+        string previous = Directory.CreateDirectory(Path.Combine(root, "DinamicScreenSound")).FullName;
+        string oldOutputs = Path.Combine(previous, "outputs.json");
+        string oldApps = Path.Combine(previous, "exceptions.json");
+        string outputs = Path.Combine(current, "outputs.json");
+        string profiles = Path.Combine(current, "profiles.json");
+        ProfileStore Launch() => OutputSettings.LoadProfiles(current, previous);
+
+        const string displays = """{"Desktop":"HDMI","Laptop":null}""";
+        const string apps = """{"C:\\Apps\\Player.exe":"headset","C:\\Apps\\Calls.exe":null}""";
+        File.WriteAllText(oldOutputs, displays);
+        // An inaccessible legacy path must not look like an empty list of exceptions.
+        Directory.CreateDirectory(oldApps);
+        Expect<UnauthorizedAccessException>(() => Launch());
+        Directory.Delete(oldApps);
+        File.WriteAllText(oldApps, apps);
+        var store = Launch();
+        if (store.Active.Assignments["DESKTOP"] != "HDMI" || store.Active.Assignments["laptop"] != null ||
+            store.Active.Exceptions[@"c:\apps\PLAYER.exe"] != "headset" ||
+            store.Active.Exceptions[@"c:\apps\calls.exe"] != null || Directory.Exists(current))
+            throw new Exception("Importing earlier rules must be read-only and preserve default outputs.");
+
+        Directory.CreateDirectory(current);
+        foreach (string invalid in new[]
+        {
+            "{", "null", """{"Desktop":null,"Desktop":"HDMI"}""", """{"Desktop":"HDMI","desktop":null}"""
+        })
+        {
+            File.WriteAllText(outputs, invalid);
+            Expect<JsonException>(() => Launch());
+            if (File.ReadAllText(outputs) != invalid || File.Exists(profiles))
+                throw new Exception("Bad current rules must not be replaced with older rules.");
+        }
+
+        const string updated = """{"Laptop":"speakers"}""";
+        File.WriteAllText(outputs, updated);
+        store = Launch();
+        if (store.Active.Assignments.Count != 1 || store.Active.Assignments["Laptop"] != "speakers" ||
+            store.Active.Exceptions.Count != 2 || File.Exists(profiles))
+            throw new Exception("Each rule file should take precedence over its legacy counterpart independently.");
+
+        store.Duplicate("Default", "Work");
+        store.SaveExceptions(new() { [@"C:\Apps\Player.exe"] = null });
+        new RoutingState(current, hasRules: true).SetActive(true);
+        store = Launch();
+        if (store.Active.Name != "Work" || store.Active.Exceptions.Count != 1 ||
+            store.Active.Exceptions[@"C:\Apps\Player.exe"] != null || !new RoutingState(current, hasRules: true).Active ||
+            File.ReadAllText(oldOutputs) != displays || File.ReadAllText(oldApps) != apps || File.ReadAllText(outputs) != updated)
+            throw new Exception("First edits must persist separately from all legacy rule files.");
+
+        File.WriteAllText(outputs, "{");
+        File.WriteAllText(oldApps, "{");
+        Launch().Switch("Default");
+        store = Launch();
+        if (store.Active.Name != "Default" || store.Active.Assignments["Laptop"] != "speakers" ||
+            store.Active.Exceptions[@"C:\Apps\Player.exe"] != "headset")
+            throw new Exception("Saved profiles must remain independent of both older settings directories.");
     }
 
     private static void ExpectWriteFailure(Action action)
