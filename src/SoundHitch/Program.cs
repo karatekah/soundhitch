@@ -11,6 +11,15 @@ internal static class Program
     private static int Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        if (UpdateRestart.Supported && args is [var action, var session] && Guid.TryParseExact(session, "N", out var id))
+        {
+            if (action == "--apply-update") return UpdateRestart.Apply(id);
+            if (action is "--update-complete" or "--update-restored")
+            {
+                Application.EnableVisualStyles();
+                return TrayApplication.Run(true, id, action == "--update-restored");
+            }
+        }
         bool startup = args is [WindowsStartup.Argument];
         bool openTray = startup || args is ["tray"];
 #if DESKTOP_BUILD

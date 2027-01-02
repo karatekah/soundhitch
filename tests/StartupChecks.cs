@@ -24,6 +24,12 @@ internal static class StartupChecks
             var tabs = (TabControl)form.Controls[0];
             var settings = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "Settings");
             tabs.SelectedTab = settings;
+            bool opened = false;
+            form.UpdatesRequested += () => opened = true;
+            var updates = settings.Controls[0].Controls.OfType<TableLayoutPanel>()
+                .SelectMany(row => row.Controls.OfType<Button>()).Single(c => c.Text.Contains("Updates"));
+            updates.PerformClick();
+            if (!opened) throw new Exception("Settings must offer the updates dialog.");
             var checks = settings.Controls[0].Controls.OfType<CheckBox>();
             var check = checks.Single(c => c.Text.Contains("Windows"));
             var remember = checks.Single(c => c.Text.Contains("Remember"));

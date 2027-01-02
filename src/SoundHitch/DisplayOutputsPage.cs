@@ -82,7 +82,7 @@ internal sealed class DisplayOutputsPage : TabPage
         layout.Controls.Add(feedback, 0, 3);
     }
 
-    internal bool ConfirmProfileChange(RoutingProfile current, bool deleting)
+    internal bool ConfirmProfileChange(RoutingProfile current, bool deleting, bool restarting = false)
     {
         RememberChoices();
         if (saved.Count == current.Assignments.Count && saved.All(pair =>
@@ -94,8 +94,9 @@ internal sealed class DisplayOutputsPage : TabPage
                 "Unsaved display outputs", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
+        var action = restarting ? "restarting SoundHitch" : "switching profiles";
         var choice = MessageBox.Show(FindForm(),
-            $"Save your display changes to “{current.Name}” before switching profiles? Choose No to discard them.",
+            $"Save your display changes to “{current.Name}” before {action}? Choose No to discard them.",
             "Unsaved display outputs", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
         return choice == DialogResult.No || (choice == DialogResult.Yes && Save());
     }

@@ -11,6 +11,11 @@ internal sealed class MainWindow : Form
         Text = "&Remember routing state", AutoSize = true, Margin = new Padding(3, 0, 3, 8)
     };
     private readonly Label nextLaunch;
+    private readonly Label updateSummary = new()
+    {
+        Text = $"Version {UpdateRestart.Installed}", AutoSize = true, UseMnemonic = false,
+        Anchor = AnchorStyles.Left, Margin = new Padding(10, 3, 3, 3)
+    };
     private readonly Label shortcutSummary = new()
     {
         Text = "Off", AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left,
@@ -87,6 +92,9 @@ internal sealed class MainWindow : Form
     internal event Action? MonitoringChanged;
     internal event Action<bool>? RememberRoutingChanged;
     internal event Action? ShortcutsRequested;
+    internal event Action? UpdatesRequested;
+    internal void ShowUpdateSummary(string text) => updateSummary.Text = text;
+    internal bool ConfirmUpdate(RoutingProfile current) => displays.ConfirmProfileChange(current, false, restarting: true);
     internal void ShowShortcutSummary(string text) => shortcutSummary.Text = text;
     internal bool Monitoring => Visible && WindowState != FormWindowState.Minimized &&
         (tabs.SelectedTab == overview || tabs.SelectedTab == Sessions);
@@ -152,15 +160,25 @@ internal sealed class MainWindow : Form
         shortcutRow.Controls.Add(configure);
         shortcutRow.Controls.Add(shortcutSummary);
         layout.Controls.Add(shortcutRow);
+        var updateTitle = AddText(layout, "Software updates", 12, headingFont);
+        var updateRow = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top, Margin = Padding.Empty };
+        updateRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        updateRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var updates = new Button { Text = "&Updates…", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        updates.Click += (_, _) => UpdatesRequested?.Invoke();
+        updateRow.Controls.Add(updates);
+        updateRow.Controls.Add(updateSummary);
+        layout.Controls.Add(updateRow);
         void FitSettings()
         {
             bool compact = page.ClientSize.Height < page.LogicalToDeviceUnits(320);
             bool tight = page.ClientSize.Height < page.LogicalToDeviceUnits(260);
             startupTitle.Visible = routingTitle.Visible = !tight;
             startupHint.Visible = !tight;
-            layout.Padding = new Padding(compact ? 8 : 20);
-            startupTitle.Margin = new Padding(3, 0, 3, compact ? 4 : 12);
-            shortcutTitle.Margin = routingTitle.Margin = new Padding(3, compact ? 10 : 24, 3, compact ? 4 : 12);
+            layout.Padding = new Padding(compact ? 8 : 16);
+            startupTitle.Margin = new Padding(3, 0, 3, compact ? 4 : 8);
+            updateTitle.Visible = shortcutTitle.Visible = !tight;
+            updateTitle.Margin = shortcutTitle.Margin = routingTitle.Margin = new Padding(3, compact ? 8 : 14, 3, compact ? 4 : 6);
             check.Margin = new Padding(3, 0, 3, tight ? 8 : compact ? 2 : 8);
             remember.Margin = new Padding(3, 0, 3, compact ? 2 : 8);
         }

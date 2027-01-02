@@ -12,7 +12,10 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly ToolStripMenuItem openItem = new("&Open SoundHitch");
     private readonly ToolStripMenuItem toggleItem = new();
     private readonly ToolStripMenuItem profileMenu = new("&Profiles");
+    private readonly ToolStripMenuItem updateItem = new("&Updates…");
+    private readonly UpdateManager updates = new(GitHubUpdates.CreateClient(), new UpdateSettings(OutputSettings.SettingsDirectory));
     private readonly NotifyIcon icon;
+    private bool updateNotification;
     private readonly ProfileStore? profiles;
     private bool changingProfile;
     private MainWindow? window;
@@ -42,16 +45,26 @@ internal sealed class TrayApplication : ApplicationContext
         menu.Items.Add(openItem);
         menu.Items.Add(toggleItem);
         menu.Items.Add(profileMenu);
+        menu.Items.Add(updateItem);
+        updateItem.Click += (_, _) => OpenUpdates();
+        menu.Items.Add(new ToolStripSeparator());
+        var exitItem = menu.Items.Add("E&xit", null, (_, _) => ExitThread());
         menu.Opening += (_, _) =>
         {
+            updateItem.Enabled = openDialog is null && !changingProfile && window?.Enabled != false;
+            exitItem.Enabled = openDialog is not UpdatesForm;
             profileMenu.Enabled = profiles != null && openDialog is null && !changingProfile && window?.Enabled != false;
             if (profileMenu.Enabled) BuildProfileMenu();
             toggleItem.Enabled = profileMenu.Enabled;
         };
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("E&xit", null, (_, _) => ExitThread());
         toggleItem.Click += (_, _) => ToggleRouting();
         icon = new NotifyIcon { ContextMenuStrip = menu };
+        updates.Changed += RefreshUpdates;
+        icon.BalloonTipClicked += (_, _) =>
+        {
+            if (updateNotification && updates.Available != null) OpenUpdates();
+            else OpenWindow();
+        };
         icon.MouseClick += (_, args) =>
         {
             if (args.Button == MouseButtons.Left)
@@ -66,7 +79,7 @@ internal sealed class TrayApplication : ApplicationContext
         icon.Visible = true;
         if ((ruleWarning ?? routing.Warning ?? shortcuts.Warning) is { } warning)
         {
-            icon.ShowBalloonTip(5000, AppName, warning, ToolTipIcon.Warning);
+            Notify(5000, AppName, warning, ToolTipIcon.Warning);
         }
         if (!startup && !HasRules)
         {
@@ -77,6 +90,50 @@ internal sealed class TrayApplication : ApplicationContext
     private bool HasRules => profiles != null &&
         (profiles.Active.Assignments.Count != 0 || profiles.Active.Exceptions.Count != 0);
     private bool Monitoring => window?.Monitoring == true;
+
+    private void Notify(int duration, string title, string message, ToolTipIcon type, bool update = false)
+    {
+        updateNotification = update;
+        icon.ShowBalloonTip(duration, title, message, type);
+    }
+
+    private void RefreshUpdates()
+    {
+        updateItem.Text = updates.Available is { } release ? $"&Update to {release.Version}…" : "&Updates…";
+        window?.ShowUpdateSummary(updates.Available is { } available ? $"Version {available.Version} available"
+            : updates.Checking ? "Checking…" : $"Version {UpdateRestart.Installed}");
+    }
+
+    private async void CheckAtStartup(object? sender, EventArgs args)
+    {
+        Application.Idle -= CheckAtStartup;
+        if (exiting || !updates.Settings.Automatic) return;
+        await updates.CheckAsync();
+        if (!exiting && !disposed && openDialog is not UpdatesForm && updates.Settings.Automatic &&
+            updates.Available is { } release)
+            Notify(6000, $"SoundHitch {release.Version} is available",
+                "Select this notification to see what's new and update.", ToolTipIcon.Info, update: true);
+    }
+
+    private void OpenUpdates()
+    {
+        if (exiting || changingProfile || openDialog != null || window?.Enabled == false) return;
+        OpenWindow();
+        using var dialog = new UpdatesForm(updates, () => profiles == null || window!.ConfirmUpdate(profiles.Active));
+        openDialog = dialog;
+        try
+        {
+            if (dialog.ShowDialog(window) == DialogResult.OK)
+            {
+                openDialog = null;
+                ExitThread();
+            }
+        }
+        finally
+        {
+            openDialog = null;
+        }
+    }
 
     private void RefreshShortcuts()
     {
@@ -117,13 +174,13 @@ internal sealed class TrayApplication : ApplicationContext
         }
         if (profiles.Profiles.Count == 1)
         {
-            icon.ShowBalloonTip(3000, AppName, "Create another profile in Profiles to switch between them.", ToolTipIcon.Info);
+            Notify(3000, AppName, "Create another profile in Profiles to switch between them.", ToolTipIcon.Info);
             return;
         }
         string name = profiles.AdjacentName(action == ShortcutAction.PreviousProfile);
         ChangeProfile(ProfileAction.Switch, name);
         if (profiles.Active.Name == name && (window == null || window.WindowState == FormWindowState.Minimized))
-            icon.ShowBalloonTip(2500, AppName, $"Profile: {name} · {(routing.Active ? "Routing active" : "Routing paused")}", ToolTipIcon.Info);
+            Notify(2500, AppName, $"Profile: {name} · {(routing.Active ? "Routing active" : "Routing paused")}", ToolTipIcon.Info);
     }
 
     private void BuildProfileMenu()
@@ -145,7 +202,7 @@ internal sealed class TrayApplication : ApplicationContext
         });
     }
 
-    internal static int Run(bool startup)
+    internal static int Run(bool startup, Guid? update = null, bool restored = false)
     {
         // Share the lock with installations made before the rename.
         using var singleInstance = new Mutex(true, @"Local\DinamicScreenSound.Tray", out bool first);
@@ -158,6 +215,16 @@ internal sealed class TrayApplication : ApplicationContext
         }
 
         using var application = new TrayApplication(startup);
+        void ConfirmStart(object? sender, EventArgs args)
+        {
+            Application.Idle -= ConfirmStart;
+            if (update is { } id && UpdateRestart.ConfirmReady(id))
+                application.Notify(5000, AppName, restored
+                    ? "The update failed. Your previous version has been restored."
+                    : $"Updated to version {UpdateRestart.Installed}.", restored ? ToolTipIcon.Warning : ToolTipIcon.Info);
+        }
+        if (update.HasValue) Application.Idle += ConfirmStart;
+        else if (UpdateRestart.Supported) Application.Idle += application.CheckAtStartup;
         Application.Run(application);
         return 0;
     }
@@ -181,6 +248,8 @@ internal sealed class TrayApplication : ApplicationContext
             var displays = new DisplayOutputsPage(profiles?.Active.Assignments ?? new(), ApplyDisplayOutputs);
             window = new MainWindow(displays, ToggleRouting, OpenFollowWindow, OpenFixedOutputs);
             window.ShortcutsRequested += ConfigureShortcuts;
+            window.UpdatesRequested += OpenUpdates;
+            RefreshUpdates();
             RefreshShortcuts();
             if (profiles != null)
             {
@@ -414,7 +483,7 @@ internal sealed class TrayApplication : ApplicationContext
             router.ResetSamples();
             routing.SetActive(!routing.Active);
             if (routing.Warning is { } warning)
-                icon.ShowBalloonTip(5000, AppName, warning, ToolTipIcon.Warning);
+                Notify(5000, AppName, warning, ToolTipIcon.Warning);
         }
         else
         {
@@ -536,6 +605,8 @@ internal sealed class TrayApplication : ApplicationContext
         if (disposing && !disposed)
         {
             disposed = true;
+            Application.Idle -= CheckAtStartup;
+            updates.Dispose();
             shortcuts.Dispose();
             Application.Idle -= OpenFirstTimeWindow;
             window?.Dispose();

@@ -1,5 +1,7 @@
 using SoundHitch;
 
+UpdateChecks.Run();
+GitHubUpdateChecks.Run();
 RoutingRecoveryChecks.Run();
 StartupChecks.Run();
 RoutingStateChecks.Run();

@@ -8,6 +8,18 @@ The desktop app runs in the Windows notification area. Click the SoundHitch icon
 
 Download **SoundHitch-win-x64.exe** from [GitHub Releases](https://github.com/karatekah/soundhitch/releases/latest) and run it on Windows 11 x64. The portable build includes the .NET runtime. Click the SoundHitch icon in the notification area to open the control window.
 
+### Updates
+
+Starting with v1.0.10, the Windows portable can update itself. If you have an earlier version, choose **Exit** in the tray and replace the executable manually once. Keep the same name and location to preserve your shortcuts and startup registration.
+
+1. Open **Settings → Updates** or right-click the tray icon and choose **Updates**. Select **Check for updates** to check manually.
+2. Review the new version, download size and release notes. Choose **Update and restart** and confirm when you are ready. You can cancel during the download.
+3. SoundHitch verifies the file size, SHA-256 digest and version, then exits normally and restarts in the tray. It keeps your profiles, shortcuts and startup preferences. The usual **Remember routing state** setting applies. If the new version fails to start, SoundHitch attempts to restore and reopen the previous executable.
+
+The portable checks the latest stable GitHub release once at startup by default. It only downloads an update after you confirm. Clear **Automatically check for updates at startup** to use manual checks only. The setting and the last successful check time are saved in `%LOCALAPPDATA%\SoundHitch\updates.json`. An offline check does not interrupt audio routing.
+
+Keep the portable in a writable folder with enough room for the download and a temporary copy of the current app. If Windows blocks the replacement, close any other copies and check the folder permissions. If recovery cannot finish, keep the `previous.exe` backup at the path shown in the warning.
+
 ### Start with Windows
 
 In **Settings**, select **Start SoundHitch with Windows** to launch it in the notification area when you sign in. This is off by default and applies only to your Windows account. Clear the checkbox to disable it. Changes are saved immediately.
@@ -93,7 +105,7 @@ Open the SoundHitch window by clicking its notification area icon or choosing **
 - **Apps** lets you choose a window to follow or give an application a fixed output.
 - **Sessions** compares each active audio session's configured output with the device Windows reports, even while routing is paused.
 - **Profiles** lets you create and switch between sets of display and app rules.
-- **Settings** controls launch at sign-in, whether SoundHitch remembers the routing state, and global keyboard shortcuts.
+- **Settings** controls launch at sign-in, whether SoundHitch remembers the routing state, global keyboard shortcuts and updates. Development builds can check for releases. Installation requires the single-file desktop build.
 
 In **Displays**, select **Identify displays** or press **Alt+I** to show a large number on each screen for four seconds. Match that number to the display's output selector. Select **Identify displays** again after connecting or repositioning a monitor to refresh the rows and keep your pending choices.
 
@@ -199,6 +211,8 @@ In the initial Windows 11 test, Brave kept playing while its audio switched from
 Use English for code, documentation, and commit messages. Use the `type(scope): summary` format for commits.
 
 Run the routing checks with `dotnet run --project tests`.
+
+Update tests use local HTTP fixtures and temporary files to cover version ordering, invalid assets, cancellation, integrity checks and rollback. For a stable release, publish the Windows x64 single-file desktop build as **SoundHitch-win-x64.exe** under a tag matching the three-part project version, such as `v1.0.10`. The updater requires the GitHub release asset's SHA-256 digest. Keep the restart acknowledgement in future builds so the previous version can detect a successful startup.
 
 ### Verify recovery and live routing
 
